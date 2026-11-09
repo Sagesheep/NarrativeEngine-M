@@ -71,6 +71,7 @@ function normalizeProviderConfig(config: any): LLMProvider | null {
         apiFormat: config.apiFormat || 'openai',
         thinkingEffort: config.thinkingEffort,
         serviceTier: config.serviceTier === 'flex' || config.serviceTier === 'priority' ? config.serviceTier : undefined,
+        upstreamProvider: typeof config.upstreamProvider === 'string' && config.upstreamProvider.trim() ? config.upstreamProvider.trim() : undefined,
     };
 }
 

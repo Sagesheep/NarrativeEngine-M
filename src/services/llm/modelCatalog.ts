@@ -246,6 +246,69 @@ export function lookupServiceTiers(endpoint: string, modelId: string): ServiceTi
     return undefined;
 }
 
+// ── NanoGPT upstream providers, per model ──────────────────────────────────
+
+/** One host NanoGPT can route a model to (GET /api/models/{id}/providers). */
+export interface NanoGptUpstream {
+    id: string;
+    name: string;
+    available: boolean;
+    /** USD per 1M tokens, selection markup included. */
+    inputPerM?: number;
+    outputPerM?: number;
+    quantization?: string;
+    tps?: number;
+}
+
+export interface NanoGptUpstreamList {
+    /** false: NanoGPT routes this model itself; a chosen provider is ignored. */
+    selectable: boolean;
+    providers: NanoGptUpstream[];
+}
+
+/** NanoGPT's base model id: `:thinking`, `:fast` and other suffixes share its providers. */
+export function nanoGptBaseId(modelId: string): string {
+    return modelId.trim().replace(/:[a-z0-9_-]+$/i, '');
+}
+
+export function parseNanoGptProviders(data: unknown): NanoGptUpstreamList {
+    const d = (data ?? {}) as { supportsProviderSelection?: unknown; providers?: unknown };
+    const raw = Array.isArray(d.providers) ? (d.providers as Record<string, unknown>[]) : [];
+    const perM = (v: unknown) => (typeof v === 'number' ? v * 1000 : undefined);
+    const providers: NanoGptUpstream[] = [];
+    for (const p of raw) {
+        if (typeof p.provider !== 'string') continue;
+        const price = ((p.effectivePricing as { effective_price?: Record<string, unknown> } | undefined)?.effective_price
+            ?? (p.pricing as Record<string, unknown> | undefined)) ?? {};
+        providers.push({
+            id: p.provider,
+            name: typeof p.displayName === 'string' ? p.displayName : p.provider,
+            available: p.available !== false,
+            inputPerM: perM(price.inputPer1kTokens),
+            outputPerM: perM(price.outputPer1kTokens),
+            quantization: typeof p.quantization === 'string' && p.quantization !== 'unknown' ? p.quantization : undefined,
+            tps: typeof p.tps === 'number' ? p.tps : undefined,
+        });
+    }
+    return { selectable: d.supportsProviderSelection === true && providers.length > 0, providers };
+}
+
+const nanoGptUpstreams = new Map<string, NanoGptUpstreamList>();
+
+/**
+ * The providers NanoGPT can serve this model from (public, no key). Kept in
+ * memory per model; throws when the list cannot be fetched.
+ */
+export async function fetchNanoGptProviders(endpoint: string, modelId: string): Promise<NanoGptUpstreamList> {
+    const id = nanoGptBaseId(modelId);
+    const cached = nanoGptUpstreams.get(id);
+    if (cached) return cached;
+    const origin = new URL(endpoint.trim()).origin;
+    const list = parseNanoGptProviders(await fetchJson(`${origin}/api/models/${encodeURIComponent(id)}/providers`));
+    nanoGptUpstreams.set(id, list);
+    return list;
+}
+
 export function __setOpenRouterTiersForTests(modelId: string, tiers: ServiceTier[] | null): void {
     if (tiers) openRouterTiers.set(openRouterBaseId(modelId), tiers);
     else openRouterTiers.delete(openRouterBaseId(modelId));

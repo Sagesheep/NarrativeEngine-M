@@ -71,6 +71,18 @@ export function serviceTierFor(provider: AnyProvider): string | undefined {
     return undefined;
 }
 
+/**
+ * NanoGPT's `provider` routing object for this provider, or undefined to let
+ * NanoGPT pick. Sent as a soft preference (`order`) so a model the chosen host
+ * does not serve, or a host that is down, still answers from another one.
+ * NanoGPT bills an explicit choice pay-as-you-go, outside a subscription.
+ */
+export function upstreamProviderFor(provider: AnyProvider): { order: string[] } | undefined {
+    const id = provider.upstreamProvider?.trim();
+    if (!id || getApiFormat(provider) !== 'openai' || thinkingHostOf(provider.endpoint) !== 'nanogpt') return undefined;
+    return { order: [id] };
+}
+
 function isBareHost(url: string): boolean {
     try {
         return new URL(url).pathname.replace(/\/+$/, '') === '';
@@ -386,6 +398,9 @@ export function buildChatBody(
 
     const serviceTier = serviceTierFor(provider);
     if (serviceTier) body.service_tier = serviceTier;
+
+    const upstream = upstreamProviderFor(provider);
+    if (upstream) body.provider = upstream;
 
     return body;
 }

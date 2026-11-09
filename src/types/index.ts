@@ -35,6 +35,9 @@ export type LLMProvider = {
     /** NanoGPT / OpenRouter only: 'flex' is cheaper and slower, 'priority' faster
      *  and dearer. Ignored on other hosts. */
     serviceTier?: ServiceTier;
+    /** NanoGPT only: the upstream provider id to prefer (from
+     *  /api/models/{id}/providers). Unset lets NanoGPT pick. Ignored elsewhere. */
+    upstreamProvider?: string;
 };
 
 export type SamplingConfig = {

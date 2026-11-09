@@ -9,7 +9,7 @@ import {
     extractStreamDelta,
 } from '../../utils/llmApiHelper';
 import type { LLMProvider } from '../../types';
-import { __setModelCatalogForTests, __setOpenRouterTiersForTests } from '../../services/llm/modelCatalog';
+import { __setModelCatalogForTests, __setOpenRouterTiersForTests, parseNanoGptProviders, nanoGptBaseId } from '../../services/llm/modelCatalog';
 
 const openaiProvider: LLMProvider = {
     id: 'openai-test',
@@ -214,6 +214,54 @@ describe('service tier', () => {
     it('sends nothing to other hosts or formats', () => {
         expect(buildChatBody({ ...openaiProvider, serviceTier: 'flex' }, messages).service_tier).toBeUndefined();
         expect(buildChatBody({ ...router, apiFormat: 'claude', serviceTier: 'flex' }, messages).service_tier).toBeUndefined();
+    });
+});
+
+describe('NanoGPT upstream provider', () => {
+    const messages = [{ role: 'user' as const, content: 'Hello' }];
+    const nano: LLMProvider = { ...openaiProvider, endpoint: 'https://nano-gpt.com/api/v1', modelName: 'moonshotai/kimi-k2.6' };
+
+    it('sends nothing when unset', () => {
+        expect(buildChatBody(nano, messages).provider).toBeUndefined();
+        expect(buildChatBody({ ...nano, upstreamProvider: '  ' }, messages).provider).toBeUndefined();
+    });
+
+    it('sends the chosen provider as a soft preference', () => {
+        expect(buildChatBody({ ...nano, upstreamProvider: 'parasail' }, messages).provider).toEqual({ order: ['parasail'] });
+    });
+
+    it('sends nothing to other hosts', () => {
+        expect(buildChatBody({ ...openaiProvider, upstreamProvider: 'parasail' }, messages).provider).toBeUndefined();
+        expect(buildChatBody({ ...nano, endpoint: 'https://openrouter.ai/api/v1', upstreamProvider: 'parasail' }, messages).provider).toBeUndefined();
+    });
+});
+
+describe('parseNanoGptProviders', () => {
+    it('reads ids, prices per million and availability', () => {
+        const list = parseNanoGptProviders({
+            supportsProviderSelection: true,
+            providers: [
+                { provider: 'parasail', displayName: 'Parasail', available: true, quantization: 'int4', tps: 58,
+                    effectivePricing: { effective_price: { inputPer1kTokens: 0.0008, outputPer1kTokens: 0.0036 } } },
+                { provider: 'akash', displayName: 'Akash', available: false, quantization: 'unknown' },
+                { displayName: 'no id' },
+            ],
+        });
+        expect(list.selectable).toBe(true);
+        expect(list.providers).toHaveLength(2);
+        expect(list.providers[0]).toMatchObject({ id: 'parasail', name: 'Parasail', available: true, quantization: 'int4', tps: 58 });
+        expect(list.providers[0].inputPerM).toBeCloseTo(0.8);
+        expect(list.providers[0].outputPerM).toBeCloseTo(3.6);
+        expect(list.providers[1]).toMatchObject({ id: 'akash', available: false, quantization: undefined });
+    });
+
+    it('is not selectable when NanoGPT says so', () => {
+        expect(parseNanoGptProviders({ supportsProviderSelection: false, providerDetails: [] }).selectable).toBe(false);
+    });
+
+    it('strips routing suffixes from the model id', () => {
+        expect(nanoGptBaseId('deepseek-ai/deepseek-v4:thinking')).toBe('deepseek-ai/deepseek-v4');
+        expect(nanoGptBaseId('moonshotai/kimi-k2.6')).toBe('moonshotai/kimi-k2.6');
     });
 });
 

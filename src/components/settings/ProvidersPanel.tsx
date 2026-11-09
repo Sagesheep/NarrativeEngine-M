@@ -5,7 +5,7 @@ import { testConnection } from '../../services/chatEngine';
 import type { LLMProvider, ApiFormat, ServiceTier } from '../../types';
 import { detectFormatFromEndpoint } from '../../utils/llmApiHelper';
 import { thinkingHostOf } from '../../utils/thinkingControl';
-import { ensureModelCatalog, ensureOpenRouterServiceTiers, lookupServiceTiers } from '../../services/llm/modelCatalog';
+import { ensureModelCatalog, ensureOpenRouterServiceTiers, lookupServiceTiers, fetchNanoGptProviders, type NanoGptUpstream, type NanoGptUpstreamList } from '../../services/llm/modelCatalog';
 import { toast } from '../Toast';
 import { uid } from '../../utils/uid';
 
@@ -56,6 +56,34 @@ export function ProvidersPanel() {
     }, [tierHostKnown, tierEndpoint, tierModel, tierKey]);
     const tiersForModel = offeredTiers?.key === tierKey ? offeredTiers.tiers : undefined;
     const tierNote = (tier: ServiceTier) => (tiersForModel && !tiersForModel.includes(tier) ? ' — not offered' : '');
+
+    // Which upstream hosts NanoGPT can route the active model to.
+    const isNanoGpt = (activeProvider?.apiFormat || 'openai') === 'openai' && thinkingHostOf(tierEndpoint) === 'nanogpt';
+    const [upstreams, setUpstreams] = useState<{ key: string; list?: NanoGptUpstreamList; error?: string } | null>(null);
+    useEffect(() => {
+        if (!isNanoGpt || !tierModel.trim()) return;
+        let cancelled = false;
+        const timer = setTimeout(async () => {
+            try {
+                const list = await fetchNanoGptProviders(tierEndpoint, tierModel);
+                if (!cancelled) setUpstreams({ key: tierKey, list });
+            } catch (err) {
+                if (!cancelled) setUpstreams({ key: tierKey, error: err instanceof Error ? err.message : String(err) });
+            }
+        }, 600);
+        return () => { cancelled = true; clearTimeout(timer); };
+    }, [isNanoGpt, tierEndpoint, tierModel, tierKey]);
+    const upstreamState = upstreams?.key === tierKey ? upstreams : null;
+    const upstreamList = upstreamState?.list;
+    const chosenUpstream = activeProvider?.upstreamProvider ?? '';
+    const upstreamLabel = (u: NanoGptUpstream) => {
+        const bits: string[] = [];
+        if (u.inputPerM !== undefined && u.outputPerM !== undefined) bits.push(`$${u.inputPerM.toFixed(2)} / $${u.outputPerM.toFixed(2)} per M`);
+        if (u.tps !== undefined) bits.push(`${Math.round(u.tps)} tok/s`);
+        if (u.quantization) bits.push(u.quantization);
+        if (!u.available) bits.push('unavailable');
+        return bits.length ? `${u.name} — ${bits.join(', ')}` : u.name;
+    };
 
     const handleAddProvider = () => {
         const newProvider: LLMProvider = {
@@ -257,6 +285,37 @@ export function ProvidersPanel() {
                                                     ? 'This model offers no tiers; requests run at the default tier.'
                                                     : `This model offers: ${tiersForModel.map(t => (t === 'flex' ? 'Flex' : 'Priority')).join(', ')}.`}
                                             {' '}A tier the model does not offer is not sent.
+                                        </p>
+                                    </div>
+                                )}
+                                {isNanoGpt && (
+                                    <div>
+                                        <label className="block text-[11px] text-text-dim uppercase tracking-wider mb-1">Upstream Provider</label>
+                                        <select
+                                            value={chosenUpstream}
+                                            onChange={(e) => handleFieldChange('upstreamProvider', e.target.value || undefined)}
+                                            disabled={!chosenUpstream && !upstreamList?.selectable}
+                                            className="w-full bg-surface border border-border px-3 py-3 md:py-2 text-[16px] md:text-sm text-text-primary focus:border-terminal focus:outline-none appearance-none disabled:opacity-50"
+                                        >
+                                            <option value="">Auto (NanoGPT picks)</option>
+                                            {chosenUpstream && !upstreamList?.providers.some(u => u.id === chosenUpstream) && (
+                                                <option value={chosenUpstream}>{chosenUpstream}</option>
+                                            )}
+                                            {upstreamList?.selectable && upstreamList.providers.map(u => (
+                                                <option key={u.id} value={u.id}>{upstreamLabel(u)}</option>
+                                            ))}
+                                        </select>
+                                        <p className="text-[10px] text-text-dim mt-1">
+                                            {!tierModel.trim()
+                                                ? 'Enter a model name to see its providers.'
+                                                : upstreamState?.error
+                                                    ? `Could not load providers (${upstreamState.error}).`
+                                                    : !upstreamList
+                                                        ? 'Loading providers…'
+                                                        : !upstreamList.selectable
+                                                            ? 'NanoGPT routes this model itself; a chosen provider is not used.'
+                                                            : 'Preferred host; NanoGPT falls back to another if it fails.'}
+                                            {chosenUpstream && ' A chosen provider is billed pay-as-you-go (~5% markup), not from a subscription.'}
                                         </p>
                                     </div>
                                 )}
