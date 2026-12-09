@@ -16,6 +16,8 @@ export type UtilityCallRecord = {
     durationMs?: number;
     errorMessage?: string;
     verbose?: Record<string, unknown>;
+    /** Non-fatal problems, e.g. a reply cut off at the token cap and retried. */
+    warnings?: string[];
 };
 
 const MAX_HISTORY = 50;
@@ -43,6 +45,10 @@ export type UtilityCallHandle = {
     extend: (ms?: number) => void;
     /** Like extend() but does not increment the visible "extensions" counter. For automatic/internal deadline pushes. */
     extendSilent: (ms: number) => void;
+    /** Restart the deadline at now + ms (a retry's own deadline). No-op if already settled. */
+    resetDeadline: (ms: number) => void;
+    /** Adds a non-fatal warning to the call. Works after the call has settled too. */
+    recordWarning: (message: string) => void;
     /** Mark success. Records duration + moves to history. */
     settleSuccess: (verbose?: Record<string, unknown>) => void;
     /** Mark failure (error or timeout). */
@@ -130,6 +136,22 @@ export function startUtilityCall(
             active = active.map(c => (c.id === id ? updated : c));
             emit();
             notifyDeadline(id);
+        },
+        resetDeadline(ms) {
+            const cur = active.find(c => c.id === id);
+            if (!cur || cur.status !== 'running') return;
+            const updated: UtilityCallRecord = { ...cur, deadline: Date.now() + ms };
+            active = active.map(c => (c.id === id ? updated : c));
+            emit();
+            notifyDeadline(id);
+        },
+        recordWarning(message) {
+            const withWarning = (c: UtilityCallRecord): UtilityCallRecord =>
+                ({ ...c, warnings: [...(c.warnings ?? []), message] });
+            if (active.some(c => c.id === id)) active = active.map(c => (c.id === id ? withWarning(c) : c));
+            else if (history.some(c => c.id === id)) history = history.map(c => (c.id === id ? withWarning(c) : c));
+            else return;
+            emit();
         },
         settleSuccess(verbose) {
             settle(id, 'success', undefined, verbose);

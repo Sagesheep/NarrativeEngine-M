@@ -4,9 +4,11 @@ import { getApiFormat, getChatUrl, buildChatHeaders, buildChatBody, extractConte
 import { isThinkingControlRejection, markThinkingControlRefused } from './thinkingControl';
 import { ensureModelCatalog, ensureOpenRouterServiceTiers } from '../services/llm/modelCatalog';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
-import { startUtilityCall } from '../services/llm/utilityCallTracker';
+import { startUtilityCall, type UtilityCallHandle } from '../services/llm/utilityCallTracker';
 import { recordCacheUsage } from '../services/llm/cacheTelemetry';
 import { noKeepAlive } from './nativeHttp';
+import { getBodyMaxTokens, getLearnedOutputCap, parseOutputLimitError, rememberOutputCap, setBodyMaxTokens } from './outputTokenLimit';
+import { describeTruncation, planTruncationRetry, readReplyFinish } from './truncatedReply';
 import type { LLMUsage } from '../types/llmMessages';
 
 const MAX_RETRIES = 3;
@@ -38,6 +40,12 @@ export async function llmCall(
         trackingLabel?: string;
         /** Soft deadline in ms. On expiry, aborts the request and rejects with UtilityTimeoutError. Caller should fall back. */
         timeoutMs?: number;
+        /**
+         * The deadline a retry gets, counted from when it starts, after a reply was cut
+         * off by its token budget (a model that reasoned past `maxTokens`). Missing means
+         * a fresh `timeoutMs`, so the retry is not cancelled by what the first try used up.
+         */
+        retryTimeoutMs?: number;
     }
 ): Promise<string> {
     if (!opts?.trackingLabel || !opts?.timeoutMs) {
@@ -53,13 +61,14 @@ export async function llmCall(
     if (callerSignal?.aborted) controller.abort(callerSignal.reason);
     else callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
 
-    const inner = runInner(provider, prompt, { ...opts, signal: controller.signal }, opts.trackingLabel);
-    // After a timeout the aborted request rejects with nobody awaiting it.
-    inner.catch(() => {});
-
     const label = opts.trackingLabel;
     const handle = startUtilityCall(label, provider.modelName || provider.endpoint, opts.timeoutMs);
     const startedAt = Date.now();
+
+    const retryMs = opts.retryTimeoutMs ?? opts.timeoutMs;
+    const inner = runInner(provider, prompt, { ...opts, signal: controller.signal }, label, handle, () => handle.resetDeadline(retryMs));
+    // After a timeout the aborted request rejects with nobody awaiting it.
+    inner.catch(() => {});
 
     try {
         const result = await Promise.race([
@@ -87,6 +96,9 @@ export async function llmCall(
     }
 }
 
+/** One HTTP reply, whichever transport carried it. */
+type Reply = { status: number; data?: unknown; errText: string; retryAfter?: string | null };
+
 async function runInner(
     provider: LLMProvider,
     prompt: string,
@@ -99,42 +111,100 @@ async function runInner(
         timeoutMs?: number;
     },
     telemetryLabel = 'utility',
+    call?: UtilityCallHandle,
+    /** Called as a cut-off reply is retried, to give the retry its own deadline. */
+    onTruncationRetry?: () => void,
 ): Promise<string> {
     const url = getChatUrl(provider);
     const headers = buildChatHeaders(provider);
     const format = getApiFormat(provider);
     const resolvedEffort = opts?.thinkingEffort !== undefined ? opts.thinkingEffort : provider.thinkingEffort;
+    const modelName = provider.modelName;
 
     await ensureModelCatalog(provider.endpoint);
     if (provider.serviceTier) await ensureOpenRouterServiceTiers(provider.endpoint, provider.modelName);
+
+    // What the next request asks for. A truncation retry raises the budget and may
+    // lower the effort; an output cap the provider named always wins.
+    let requestedMax = opts?.maxTokens;
+    let sentEffort = resolvedEffort;
+    let minMax: number | undefined;
     const makeBody = () => {
         const b = buildChatBody(
             provider,
             [{ role: 'user', content: prompt }],
-            { stream: false, max_tokens: opts?.maxTokens, thinkingEffort: resolvedEffort }
+            { stream: false, max_tokens: requestedMax, thinkingEffort: sentEffort }
         );
         if (opts?.temperature !== undefined) b.temperature = opts.temperature;
+        // buildChatBody may add a thinking reserve on top; never go below a retry's plan.
+        if (minMax !== undefined) {
+            const built = getBodyMaxTokens(b);
+            if (built === undefined) b.max_tokens = minMax;
+            else if (built < minMax) setBodyMaxTokens(b, minMax);
+        }
+        const cap = getLearnedOutputCap(provider.endpoint, modelName);
+        const sent = getBodyMaxTokens(b);
+        if (cap !== undefined && sent !== undefined && sent > cap) setBodyMaxTokens(b, cap);
         return b;
     };
     let body = makeBody();
+
+    const warn = (message: string) => {
+        console.warn(`[llmCall] ${telemetryLabel}: ${message}`);
+        call?.recordWarning(message);
+    };
 
     // A host that refuses the thinking fields gets the request once more without
     // them; thinkingControl remembers the refusal for the rest of the session.
     let thinkingRetried = false;
     const retryWithoutThinking = (status: number, errText: string): boolean => {
-        if (thinkingRetried || !isThinkingControlRejection(status, errText, thinkingControlFor(provider, resolvedEffort))) return false;
+        if (thinkingRetried || !isThinkingControlRejection(status, errText, thinkingControlFor(provider, sentEffort))) return false;
         thinkingRetried = true;
         markThinkingControlRefused(provider);
-        console.warn(`[llmCall] ${provider.modelName} refused the thinking setting (${status}); retrying without it`);
+        console.warn(`[llmCall] ${modelName} refused the thinking setting (${status}); retrying without it`);
         body = makeBody();
         return true;
     };
+
+    let outputLimitRetried = false;
+    let truncationRetried = false;
 
     const priority = opts?.priority ?? 'normal';
     const queue = getQueueForEndpoint(provider.endpoint);
     const isNative = Capacitor.isNativePlatform();
 
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    let requestUrl = url;
+    if (format === 'gemini' && provider.apiKey) {
+        const sep = requestUrl.includes('?') ? '&' : '?';
+        requestUrl = `${requestUrl}${sep}key=${provider.apiKey}`;
+    }
+
+    const send = async (): Promise<Reply> => {
+        if (isNative) {
+            const nativeRes = await CapacitorHttp.post({
+                url: requestUrl,
+                headers: noKeepAlive(headers),
+                data: body,
+                readTimeout: Math.max(600000, opts?.timeoutMs ?? 0),
+                connectTimeout: 15000,
+            });
+            const errText = typeof nativeRes.data === 'string' ? nativeRes.data : JSON.stringify(nativeRes.data);
+            return { status: nativeRes.status, data: nativeRes.data, errText };
+        }
+        const res = await fetch(requestUrl, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(body),
+            signal: opts?.signal,
+        });
+        if (!res.ok) return { status: res.status, errText: await res.text(), retryAfter: res.headers.get('Retry-After') };
+        return { status: res.status, data: await res.json(), errText: '' };
+    };
+
+    // Rate-limit retries are counted on their own: a thinking, output-cap or
+    // truncation retry must not use one up.
+    let rateLimitAttempt = 0;
+    for (;;) {
         await queue.acquireSlot(priority);
         // Cancelled while queued or backing off: don't send it. A native request
         // can't be aborted once sent, so this is the only cancel point there.
@@ -143,108 +213,76 @@ async function runInner(
             throw opts.signal.reason ?? new DOMException('Aborted', 'AbortError');
         }
 
-        if (isNative) {
-            let nativeUrl = url;
-            if (format === 'gemini' && provider.apiKey) {
-                const sep = nativeUrl.includes('?') ? '&' : '?';
-                nativeUrl = `${nativeUrl}${sep}key=${provider.apiKey}`;
-            }
-
-            try {
-                const nativeRes = await CapacitorHttp.post({
-                    url: nativeUrl,
-                    headers: noKeepAlive(headers),
-                    data: body,
-                    readTimeout: Math.max(600000, opts?.timeoutMs ?? 0),
-                    connectTimeout: 15000,
-                });
-
-                queue.releaseSlot();
-
-                const nativeRetryable = nativeRes.status === 429 || nativeRes.status === 503 || nativeRes.status === 529;
-                if (nativeRetryable) {
-                    queue.onRateLimitHit();
-                    if (attempt === MAX_RETRIES) {
-                        throw new Error(`LLM API error ${nativeRes.status} (retries exhausted, max_tokens=${opts?.maxTokens ?? 'default'}, thinkingEffort=${resolvedEffort ?? 'default'})`);
-                    }
-                    console.warn(
-                        `[LLMQueue] Native ${nativeRes.status} (attempt ${attempt + 1}/${MAX_RETRIES + 1}, priority=${priority}). ` +
-                        `Waiting ${DEFAULT_RETRY_DELAY_MS}ms then retrying...`
-                    );
-                    await new Promise(resolve => setTimeout(resolve, DEFAULT_RETRY_DELAY_MS));
-                    continue;
-                }
-
-                if (nativeRes.status < 200 || nativeRes.status >= 300) {
-                    if (retryWithoutThinking(nativeRes.status, JSON.stringify(nativeRes.data))) {
-                        attempt--;
-                        continue;
-                    }
-                    throw new Error(`LLM API error ${nativeRes.status}: ${JSON.stringify(nativeRes.data)} (max_tokens=${opts?.maxTokens ?? 'default'}, thinkingEffort=${resolvedEffort ?? 'default'})`);
-                }
-
-                recordCacheUsage(telemetryLabel, (nativeRes.data as { usage?: LLMUsage })?.usage);
-                return extractContent(nativeRes.data, provider);
-            } catch (e) {
-                queue.releaseSlot();
-                throw e;
-            }
-        }
-
-        let fetchUrl = url;
-        if (format === 'gemini' && provider.apiKey) {
-            const sep = fetchUrl.includes('?') ? '&' : '?';
-            fetchUrl = `${fetchUrl}${sep}key=${provider.apiKey}`;
-        }
-
-        let res: Response;
+        let reply: Reply;
         try {
-            res = await fetch(fetchUrl, {
-                method: 'POST',
-                headers,
-                body: JSON.stringify(body),
-                signal: opts?.signal,
-            });
+            reply = await send();
         } catch (e) {
             queue.releaseSlot();
             throw e;
         }
 
-        const retryable = res.status === 429 || res.status === 503 || res.status === 529;
-        if (!retryable) {
+        const retryable = reply.status === 429 || reply.status === 503 || reply.status === 529;
+        if (retryable) {
+            queue.onRateLimitHit();
             queue.releaseSlot();
-            if (!res.ok) {
-                const errBody = await res.text();
-                if (retryWithoutThinking(res.status, errBody)) {
-                    attempt--;
-                    continue;
-                }
-                throw new Error(`LLM API error ${res.status}: ${errBody} (max_tokens=${opts?.maxTokens ?? 'default'}, thinkingEffort=${resolvedEffort ?? 'default'})`);
+            if (rateLimitAttempt >= MAX_RETRIES) {
+                throw new Error(`LLM API error ${reply.status} (retries exhausted): ${reply.errText} (max_tokens=${getBodyMaxTokens(body) ?? 'default'}, thinkingEffort=${sentEffort ?? 'default'})`);
             }
-            const data = await res.json();
-            recordCacheUsage(telemetryLabel, (data as { usage?: LLMUsage })?.usage);
-            return extractContent(data, provider);
+            const delay = reply.retryAfter ? parseFloat(reply.retryAfter) * 1000 : DEFAULT_RETRY_DELAY_MS;
+            console.warn(
+                `[LLMQueue] ${isNative ? 'Native ' : ''}${reply.status} (attempt ${rateLimitAttempt + 1}/${MAX_RETRIES + 1}, priority=${priority}). ` +
+                `Waiting ${delay}ms then re-queuing for next open slot...`
+            );
+            await new Promise(resolve => setTimeout(resolve, delay));
+            rateLimitAttempt++;
+            continue;
         }
-
-        queue.onRateLimitHit();
         queue.releaseSlot();
 
-        if (attempt === MAX_RETRIES) {
-            const errBody = await res.text();
-            throw new Error(`LLM API error ${res.status} (retries exhausted): ${errBody} (max_tokens=${opts?.maxTokens ?? 'default'}, thinkingEffort=${resolvedEffort ?? 'default'})`);
+        if (reply.status < 200 || reply.status >= 300) {
+            if (retryWithoutThinking(reply.status, reply.errText)) continue;
+            const sentMax = getBodyMaxTokens(body);
+            const limit = !outputLimitRetried && sentMax !== undefined
+                ? parseOutputLimitError(reply.status, reply.errText, sentMax)
+                : undefined;
+            if (limit !== undefined) {
+                // The provider named its output cap: retry once at it and remember it.
+                outputLimitRetried = true;
+                rememberOutputCap(provider.endpoint, modelName, limit);
+                body = makeBody();
+                warn(`${modelName ?? provider.endpoint} caps output at ${limit} tokens (asked ${sentMax}); retrying at ${limit}.`);
+                continue;
+            }
+            throw new Error(`LLM API error ${reply.status}: ${reply.errText} (max_tokens=${sentMax ?? 'default'}, thinkingEffort=${sentEffort ?? 'default'})`);
         }
 
-        const retryAfter = res.headers.get('Retry-After');
-        const delay = retryAfter
-            ? parseFloat(retryAfter) * 1000
-            : DEFAULT_RETRY_DELAY_MS;
+        const data = reply.data;
+        recordCacheUsage(telemetryLabel, (data as { usage?: LLMUsage } | undefined)?.usage);
+        const content = extractContent(data, provider);
+        const finish = readReplyFinish(data, format);
+        if (!finish.truncated) return content;
 
-        console.warn(
-            `[LLMQueue] ${res.status} (attempt ${attempt + 1}/${MAX_RETRIES + 1}, priority=${priority}). ` +
-            `Waiting ${delay}ms then re-queuing for next open slot...`
-        );
-        await new Promise(resolve => setTimeout(resolve, delay));
+        const sentMaxTokens = getBodyMaxTokens(body);
+        const plan = truncationRetried ? undefined : planTruncationRetry({
+            finish,
+            content,
+            sentMaxTokens,
+            effort: sentEffort,
+            ceiling: getLearnedOutputCap(provider.endpoint, modelName),
+        });
+        const problem = describeTruncation(finish, content, sentMaxTokens);
+        if (!plan) {
+            warn(truncationRetried ? `${problem}. The retry was cut off too; using what came back.` : `${problem}.`);
+            return content;
+        }
+        // Retry once with more room and, if it reasoned, low effort, instead of
+        // handing the caller an empty or half-written answer.
+        truncationRetried = true;
+        warn(`${problem}. Retrying with max_tokens=${plan.maxTokens}, thinking effort ${plan.thinkingEffort ?? 'default'}.`);
+        onTruncationRetry?.();
+        requestedMax = plan.maxTokens;
+        minMax = plan.maxTokens;
+        sentEffort = plan.thinkingEffort;
+        body = makeBody();
     }
-
-    throw new Error('[LLMQueue] Unreachable');
 }

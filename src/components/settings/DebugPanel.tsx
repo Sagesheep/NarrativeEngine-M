@@ -151,12 +151,17 @@ export function DebugPanel() {
                                 const dur = record.durationMs != null ? `${(record.durationMs / 1000).toFixed(1)}s` : '—';
 
                                 return (
-                                    <div key={record.id} className="flex items-start gap-2 bg-surface px-3 py-2 rounded text-[9px] font-mono border border-border/50">
-                                        <span className="text-text-dim shrink-0 w-16">{time}</span>
-                                        <span className="text-text-primary truncate flex-1">{record.label}</span>
-                                        <span className="text-text-dim truncate max-w-[80px]">{record.endpointName}</span>
-                                        <span className="text-text-dim shrink-0 w-10 text-right">{dur}</span>
-                                        <span className={`shrink-0 font-bold ${outcomeColor(record.status)}`}>{outcomeIcon(record.status)}</span>
+                                    <div key={record.id} className="bg-surface px-3 py-2 rounded text-[9px] font-mono border border-border/50">
+                                        <div className="flex items-start gap-2">
+                                            <span className="text-text-dim shrink-0 w-16">{time}</span>
+                                            <span className="text-text-primary truncate flex-1">{record.label}{!!record.warnings?.length && <span className="text-amber-400"> ⚠</span>}</span>
+                                            <span className="text-text-dim truncate max-w-[80px]">{record.endpointName}</span>
+                                            <span className="text-text-dim shrink-0 w-10 text-right">{dur}</span>
+                                            <span className={`shrink-0 font-bold ${outcomeColor(record.status)}`}>{outcomeIcon(record.status)}</span>
+                                        </div>
+                                        {record.warnings?.map((warning, i) => (
+                                            <p key={i} className="mt-1 text-amber-400 break-words">Warning: {warning}</p>
+                                        ))}
                                     </div>
                                 );
                             })}
