@@ -27,6 +27,8 @@ export function NPCEditForm({
     onEdit, onSave, onCancel, onDelete, onAIUpdate, divergenceEntries,
 }: Props) {
     const [traitSearch, setTraitSearch] = useState('');
+    // The full list opens on focus: on a phone, typing to discover trait names is guesswork.
+    const [traitListOpen, setTraitListOpen] = useState(false);
     const [relationTargetId, setRelationTargetId] = useState('');
     const npcLedger = useAppStore(s => s.npcLedger);
 
@@ -107,16 +109,16 @@ export function NPCEditForm({
 
 
     return (
-        <div className="flex-1 min-h-0 overflow-y-auto flex flex-col p-6 sm:p-8">
-            <div className="flex justify-between items-start mb-5">
-                <div>
-                    <h2 className="text-xl font-bold text-text-primary tracking-wide uppercase">
+        <div className="flex-1 min-h-0 overflow-y-auto flex flex-col p-4 sm:p-8">
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3 mb-5">
+                <div className="min-w-0">
+                    <h2 className="text-xl font-bold text-text-primary tracking-wide uppercase break-words">
                         {isEditing && !selectedId ? 'New Subject Record' : selectedId && !isEditing ? form.name : `Editing: ${form.name}`}
                     </h2>
                     <p className="text-xs text-text-dim mt-1">Classified GM Information file.</p>
                 </div>
                 {!isEditing && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
                         <button
                             onClick={onAIUpdate}
                             disabled={isAIUpdating || !selectedId}
@@ -140,8 +142,8 @@ export function NPCEditForm({
                 {selectedId && (
                     <NPCPortraitSection npc={form as NPCEntry} isEditing={isEditing} />
                 )}
-                <div className="flex gap-4">
-                    <div className="flex-1">
+                <div className="flex flex-wrap sm:flex-nowrap gap-4">
+                    <div className="basis-full sm:basis-auto sm:flex-1 min-w-0">
                         <label className="block text-text-dim text-[10px] uppercase tracking-wider mb-1">Primary Designation</label>
                         <input
                             type="text"
@@ -152,7 +154,7 @@ export function NPCEditForm({
                             className="w-full bg-void border border-border rounded px-3 py-2.5 md:py-2 text-[16px] md:text-sm text-text-primary placeholder:text-text-dim/50 disabled:opacity-70 disabled:bg-surface disabled:border-transparent focus:outline-none focus:border-terminal min-h-[48px] md:min-h-0"
                         />
                     </div>
-                    <div className="w-1/4">
+                    <div className="flex-1 sm:flex-none sm:w-1/4 min-w-0">
                         <label className="block text-text-dim text-[10px] uppercase tracking-wider mb-1">Status</label>
                         <select
                             value={form.status || 'Alive'}
@@ -167,7 +169,7 @@ export function NPCEditForm({
                             <option value="In Custody">In Custody</option>
                         </select>
                     </div>
-                    <div className="w-1/4">
+                    <div className="flex-1 sm:flex-none sm:w-1/4 min-w-0">
                         <label className="block text-text-dim text-[10px] uppercase tracking-wider mb-1">Tier</label>
                         <select
                             value={form.tier || 'oneshot'}
@@ -370,7 +372,7 @@ export function NPCEditForm({
                                         <button
                                             type="button"
                                             onClick={() => setForm({ ...form, traits: (form.traits || []).filter(t => t !== trait) })}
-                                            className="text-text-dim hover:text-danger"
+                                            className="tap-expand text-text-dim hover:text-danger"
                                         >
                                             <X size={12} />
                                         </button>
@@ -386,23 +388,26 @@ export function NPCEditForm({
                                 type="text"
                                 value={traitSearch}
                                 onChange={e => setTraitSearch(e.target.value)}
+                                onFocus={() => setTraitListOpen(true)}
+                                onBlur={() => setTraitListOpen(false)}
                                 placeholder="Search traits..."
                                 className="w-full bg-surface border border-border rounded pl-7 pr-3 py-1.5 text-[12px] text-text-primary placeholder:text-text-dim/50 focus:outline-none focus:border-terminal"
                             />
-                            {traitSearch && filteredTraitOptions.length > 0 && (
-                                <div className="absolute z-20 left-0 right-0 mt-1 bg-void border border-border rounded max-h-32 overflow-y-auto shadow-lg">
+                            {(traitListOpen || traitSearch) && filteredTraitOptions.some(t => !(form.traits || []).includes(t)) && (
+                                <div className="absolute z-20 left-0 right-0 mt-1 bg-void border border-border rounded max-h-48 overflow-y-auto shadow-lg">
                                     {filteredTraitOptions
                                         .filter(t => !(form.traits || []).includes(t))
-                                        .slice(0, 10)
                                         .map(t => (
                                             <button
                                                 key={t}
                                                 type="button"
+                                                // Keep focus in the search box, so the list stays open for the tap.
+                                                onMouseDown={e => e.preventDefault()}
                                                 onClick={() => {
                                                     setForm({ ...form, traits: [...(form.traits || []), t] });
                                                     setTraitSearch('');
                                                 }}
-                                                className="w-full text-left px-3 py-1.5 text-[12px] text-text-primary hover:bg-terminal/10 flex items-center gap-2"
+                                                className="w-full text-left px-3 py-2.5 md:py-1.5 text-[12px] text-text-primary hover:bg-terminal/10 flex items-center gap-2"
                                             >
                                                 <span>{t}</span>
                                                 <span className={`text-[9px] uppercase font-bold px-1 rounded ${traitTierMap[t] === 'mature' ? 'bg-red-900/40 text-red-400' : 'bg-surface text-text-dim'}`}>
@@ -439,7 +444,7 @@ export function NPCEditForm({
                                                 // A player edit to a canon hex re-bases the source anchor.
                                                 setForm({ ...form, personalityHex: hex, ...(form.canon === true ? { canonHex: { ...hex } } : {}) });
                                             }}
-                                            className="p-1 text-text-dim hover:text-terminal disabled:opacity-30 disabled:cursor-not-allowed"
+                                            className="p-2.5 md:p-1 text-text-dim hover:text-terminal disabled:opacity-30 disabled:cursor-not-allowed"
                                         >
                                             <ChevronDown size={14} />
                                         </button>
@@ -453,7 +458,7 @@ export function NPCEditForm({
                                                 // A player edit to a canon hex re-bases the source anchor.
                                                 setForm({ ...form, personalityHex: hex, ...(form.canon === true ? { canonHex: { ...hex } } : {}) });
                                             }}
-                                            className="p-1 text-text-dim hover:text-terminal disabled:opacity-30 disabled:cursor-not-allowed"
+                                            className="p-2.5 md:p-1 text-text-dim hover:text-terminal disabled:opacity-30 disabled:cursor-not-allowed"
                                         >
                                             <ChevronUp size={14} />
                                         </button>
@@ -474,7 +479,7 @@ export function NPCEditForm({
                         <div className="flex items-center justify-between mb-1">
                             <label className="text-amber-400 text-[10px] uppercase tracking-wider">Short-term</label>
                             {isEditing && (
-                                <button onClick={() => setForm({ ...form, wants: { short: [...(form.wants?.short || []), ''], medium: form.wants?.medium || [], long: form.wants?.long || '' } })} className="text-[9px] text-terminal hover:text-terminal/80 uppercase tracking-wider">+ Add</button>
+                                <button onClick={() => setForm({ ...form, wants: { short: [...(form.wants?.short || []), ''], medium: form.wants?.medium || [], long: form.wants?.long || '' } })} className="tap-expand text-[9px] text-terminal hover:text-terminal/80 uppercase tracking-wider">+ Add</button>
                             )}
                         </div>
                         {(form.wants?.short || []).map((w, i) => (
@@ -502,7 +507,7 @@ export function NPCEditForm({
                         <div className="flex items-center justify-between mb-1">
                             <label className="text-ice text-[10px] uppercase tracking-wider">Medium-term</label>
                             {isEditing && (
-                                <button onClick={() => setForm({ ...form, wants: { short: form.wants?.short || [], medium: [...(form.wants?.medium || []), ''], long: form.wants?.long || '' } })} className="text-[9px] text-terminal hover:text-terminal/80 uppercase tracking-wider">+ Add</button>
+                                <button onClick={() => setForm({ ...form, wants: { short: form.wants?.short || [], medium: [...(form.wants?.medium || []), ''], long: form.wants?.long || '' } })} className="tap-expand text-[9px] text-terminal hover:text-terminal/80 uppercase tracking-wider">+ Add</button>
                             )}
                         </div>
                         {(form.wants?.medium || []).map((w, i) => (
@@ -618,7 +623,7 @@ export function NPCEditForm({
                                     type="button"
                                     disabled={!isEditing || clamped <= -3}
                                     onClick={() => setForm({ ...form, relations: { ...(form.relations || {}), [targetId]: clamped - 1 } })}
-                                    className="p-1 text-text-dim hover:text-terminal disabled:opacity-30 disabled:cursor-not-allowed"
+                                    className="p-2.5 md:p-1 text-text-dim hover:text-terminal disabled:opacity-30 disabled:cursor-not-allowed"
                                 >
                                     <ChevronDown size={14} />
                                 </button>
@@ -627,7 +632,7 @@ export function NPCEditForm({
                                     type="button"
                                     disabled={!isEditing || clamped >= 3}
                                     onClick={() => setForm({ ...form, relations: { ...(form.relations || {}), [targetId]: clamped + 1 } })}
-                                    className="p-1 text-text-dim hover:text-terminal disabled:opacity-30 disabled:cursor-not-allowed"
+                                    className="p-2.5 md:p-1 text-text-dim hover:text-terminal disabled:opacity-30 disabled:cursor-not-allowed"
                                 >
                                     <ChevronUp size={14} />
                                 </button>
@@ -680,7 +685,7 @@ export function NPCEditForm({
                     <div className="flex items-center justify-between">
                         <span className="text-text-primary font-bold uppercase tracking-widest text-xs">Behavioral Triggers</span>
                         {isEditing && (
-                            <button onClick={addTrigger} className="text-[9px] text-terminal hover:text-terminal/80 uppercase tracking-wider">+ Add</button>
+                            <button onClick={addTrigger} className="tap-expand text-[9px] text-terminal hover:text-terminal/80 uppercase tracking-wider">+ Add</button>
                         )}
                     </div>
                     {(form.behavioralTriggers || []).length === 0 && (
@@ -720,7 +725,7 @@ export function NPCEditForm({
                     <div>
                         <div className="flex items-center justify-between mb-1">
                             <label className="text-danger text-[10px] uppercase tracking-wider">Hard (will never do)</label>
-                            {isEditing && <button onClick={() => addBoundary('hardBoundaries')} className="text-[9px] text-terminal hover:text-terminal/80 uppercase tracking-wider">+ Add</button>}
+                            {isEditing && <button onClick={() => addBoundary('hardBoundaries')} className="tap-expand text-[9px] text-terminal hover:text-terminal/80 uppercase tracking-wider">+ Add</button>}
                         </div>
                         {(form.hardBoundaries || []).map((b, i) => (
                             <div key={i} className="flex gap-2 items-center mb-1">
@@ -739,7 +744,7 @@ export function NPCEditForm({
                     <div>
                         <div className="flex items-center justify-between mb-1">
                             <label className="text-amber-400 text-[10px] uppercase tracking-wider">Soft (dislikes but may tolerate)</label>
-                            {isEditing && <button onClick={() => addBoundary('softBoundaries')} className="text-[9px] text-terminal hover:text-terminal/80 uppercase tracking-wider">+ Add</button>}
+                            {isEditing && <button onClick={() => addBoundary('softBoundaries')} className="tap-expand text-[9px] text-terminal hover:text-terminal/80 uppercase tracking-wider">+ Add</button>}
                         </div>
                         {(form.softBoundaries || []).map((b, i) => (
                             <div key={i} className="flex gap-2 items-center mb-1">
@@ -769,7 +774,7 @@ export function NPCEditForm({
                             <div key={channel}>
                                 <div className="flex items-center justify-between mb-1">
                                     <label className="text-ice text-[10px] uppercase tracking-wider">{channel === 'equipment' ? 'Equipment' : 'Powers'} ({list.length}/{KIT_MAX_ENTRIES})</label>
-                                    {isEditing && list.length < KIT_MAX_ENTRIES && <button onClick={() => addKitEntry(channel)} className="text-[9px] text-terminal hover:text-terminal/80 uppercase tracking-wider">+ Add</button>}
+                                    {isEditing && list.length < KIT_MAX_ENTRIES && <button onClick={() => addKitEntry(channel)} className="tap-expand text-[9px] text-terminal hover:text-terminal/80 uppercase tracking-wider">+ Add</button>}
                                 </div>
                                 {list.map((item, i) => (
                                     <div key={i} className="flex gap-2 items-center mb-1">
@@ -814,7 +819,7 @@ export function NPCEditForm({
                                 checked={form.isPC ?? false}
                                 onChange={e => setForm({ ...form, isPC: e.target.checked })}
                                 disabled={!isEditing}
-                                className="accent-terminal"
+                                className="accent-terminal w-5 h-5 md:w-auto md:h-auto"
                             />
                             <span className="text-[10px] text-terminal uppercase tracking-widest font-bold">Player Character</span>
                         </label>
@@ -832,7 +837,7 @@ export function NPCEditForm({
                                     ? { ...form, canon: true, canonHex: form.canonHex ?? (form.personalityHex ? { ...form.personalityHex } : undefined) }
                                     : { ...form, canon: false })}
                                 disabled={!isEditing || form.isPC === true}
-                                className="accent-amber-400"
+                                className="accent-amber-400 w-5 h-5 md:w-auto md:h-auto"
                             />
                             <span className="text-[10px] text-amber-400 uppercase tracking-widest font-bold">Canon</span>
                         </span>
@@ -873,25 +878,25 @@ export function NPCEditForm({
             </div>
 
             {isEditing && (
-                <div className="mt-8 pt-4 border-t border-border flex justify-between gap-3 shrink-0">
+                <div className="mt-8 pt-4 border-t border-border flex flex-col-reverse sm:flex-row sm:justify-between gap-3 shrink-0">
                     {selectedId ? (
                         <button
                             onClick={(e) => onDelete(selectedId, e)}
-                            className="px-6 py-3 md:px-4 md:py-2 text-sm md:text-xs uppercase tracking-widest text-danger hover:bg-danger/10 border border-danger/30 rounded transition-colors min-h-[48px] md:min-h-0"
+                            className="w-full sm:w-auto flex justify-center px-6 py-3 md:px-4 md:py-2 text-sm md:text-xs uppercase tracking-widest text-danger hover:bg-danger/10 border border-danger/30 rounded transition-colors min-h-[48px] md:min-h-0"
                         >
                             <div className="flex items-center gap-2">
                                 <Trash2 size={16} className="md:w-[14px] md:h-[14px]" /> Delete Record
                             </div>
                         </button>
                     ) : (
-                        <div />
+                        <div className="hidden sm:block" />
                     )}
 
-                    <div className="flex gap-3">
+                    <div className="flex gap-3 w-full sm:w-auto">
                         {selectedId && (
                             <button
                                 onClick={onCancel}
-                                className="px-6 py-3 md:px-4 md:py-2 text-sm md:text-xs uppercase tracking-widest text-text-dim hover:text-text-primary border border-border bg-void transition-colors min-h-[48px] md:min-h-0"
+                                className="flex-1 sm:flex-none px-3 sm:px-6 py-3 md:px-4 md:py-2 text-sm md:text-xs uppercase tracking-widest text-text-dim hover:text-text-primary border border-border bg-void transition-colors min-h-[48px] md:min-h-0"
                             >
                                 Discard Change
                             </button>
@@ -899,7 +904,7 @@ export function NPCEditForm({
                         <button
                             onClick={onSave}
                             disabled={!form.name?.trim()}
-                            className="flex items-center gap-3 px-8 md:px-6 py-3 md:py-2 text-sm md:text-xs uppercase tracking-widest text-void bg-terminal font-bold hover:brightness-110 disabled:opacity-30 disabled:cursor-not-allowed transition-all min-h-[48px] md:min-h-0"
+                            className="flex-1 sm:flex-none flex items-center justify-center gap-2 sm:gap-3 px-3 sm:px-8 md:px-6 py-3 md:py-2 text-sm md:text-xs uppercase tracking-widest text-void bg-terminal font-bold hover:brightness-110 disabled:opacity-30 disabled:cursor-not-allowed transition-all min-h-[48px] md:min-h-0"
                         >
                             <Save size={18} className="md:w-[14px] md:h-[14px]" /> Commit Record
                         </button>

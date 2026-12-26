@@ -36,6 +36,8 @@ function makeStore(notebook: NotebookNote[] = [], campaignId = 'camp') {
         activeCampaignId: campaignId,
         context: { notebook, notebookActive: true },
         updateContext: vi.fn((patch: any) => { fakeState.context = { ...fakeState.context, ...patch }; }),
+        messages: [{ id: 'gm1', role: 'assistant', content: 'GM', timestamp: 1 }],
+        updateMessage: vi.fn((id: string, patch: any) => { fakeState.messages = fakeState.messages.map((m: any) => m.id === id ? { ...m, ...patch } : m); }),
     };
 }
 
@@ -228,6 +230,23 @@ describe('settleNotebookJob / applyNotebookUpdateToStore', () => {
         expect(fakeState.updateContext).not.toHaveBeenCalled();
         warn.mockRestore();
     });
+
+    it('stamps the turn message with the notebook before its edits, once', () => {
+        makeStore([note('Old')]);
+        expect(applyNotebookUpdateToStore('camp', [{ op: 'add', text: 'New' }], 'gm1')).toBe(true);
+        expect(fakeState.messages[0].notebookBefore.map((n: NotebookNote) => n.text)).toEqual(['Old']);
+        applyNotebookUpdateToStore('camp', [{ op: 'add', text: 'Newer' }], 'gm1');
+        expect(fakeState.messages[0].notebookBefore.map((n: NotebookNote) => n.text)).toEqual(['Old']);
+    });
+
+    it('drops edits that land after their turn was deleted', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        makeStore([note('Old')]);
+        expect(applyNotebookUpdateToStore('camp', [{ op: 'add', text: 'Ghost' }], 'deleted-gm')).toBe(false);
+        expect(fakeState.updateContext).not.toHaveBeenCalled();
+        warn.mockRestore();
+    });
+
 
     it('a failed job leaves the notebook alone', async () => {
         makeStore([note('Keep me')]);

@@ -443,7 +443,7 @@ export function ChatArea() {
                 </div>
             )}
 
-            <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-2 md:px-4 py-4 space-y-3 relative" style={readingStyleVars(settings)}>
+            <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-2 md:px-4 py-4 space-y-5 md:space-y-3 relative" style={readingStyleVars(settings)}>
                 {messages.length === 0 && (
                     <div className="flex items-center justify-center h-full">
                         <div className="text-center space-y-4">

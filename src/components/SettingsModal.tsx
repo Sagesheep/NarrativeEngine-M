@@ -49,7 +49,7 @@ export function SettingsModal() {
                     <h2 className="text-terminal text-sm font-bold tracking-[0.2em] uppercase glow-green">
                         ⚙ SETTINGS
                     </h2>
-                    <button onClick={handleClose} className="text-text-dim hover:text-danger">
+                    <button onClick={handleClose} className="text-text-dim hover:text-danger touch-btn -mr-2 md:mr-0" aria-label="Close settings">
                         <X size={18} />
                     </button>
                 </div>
@@ -59,7 +59,7 @@ export function SettingsModal() {
                         <button
                             key={key}
                             onClick={() => setActivePanel(key)}
-                            className={`flex-1 px-3 py-3 md:py-2 text-xs md:text-[11px] uppercase tracking-wider transition-all border-b-2 -mb-px ${
+                            className={`flex-1 min-w-0 truncate px-1 sm:px-3 py-3 md:py-2 text-[11px] sm:text-xs md:text-[11px] uppercase tracking-wide sm:tracking-wider transition-all border-b-2 -mb-px ${
                                 activePanel === key
                                     ? 'text-terminal border-terminal bg-terminal/5 font-bold'
                                     : 'text-text-dim border-transparent hover:text-text-primary'

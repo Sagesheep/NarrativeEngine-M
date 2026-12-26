@@ -585,6 +585,10 @@ export type ChatMessage = {
     role: 'system' | 'user' | 'assistant' | 'tool';
     content: string;
     displayContent?: string;
+    /** The scene notebook as it was before this GM turn's edits landed. Set only on GM
+     *  messages whose turn changed the notebook. Deleting or rewinding the turn
+     *  restores it (`rollbackNotebook`), so its notes do not outlive it. */
+    notebookBefore?: NotebookNote[];
     timestamp: number;
     debugPayload?: unknown;
     name?: string;

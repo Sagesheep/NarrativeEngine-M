@@ -2,7 +2,9 @@ export function Toggle({ active, onChange }: { active: boolean; onChange: () => 
     return (
         <button
             onClick={(e) => { e.stopPropagation(); onChange(); }}
-            className={`relative w-11 h-6 md:w-7 md:h-3.5 rounded-full transition-colors shrink-0 ${active ? 'bg-terminal' : 'bg-border'}`}
+            role="switch"
+            aria-checked={active}
+            className={`tap-expand relative w-11 h-6 md:w-7 md:h-3.5 rounded-full transition-colors shrink-0 ${active ? 'bg-terminal' : 'bg-border'}`}
             title={active ? 'Active — will be appended' : 'Inactive — will not be appended'}
         >
             <div

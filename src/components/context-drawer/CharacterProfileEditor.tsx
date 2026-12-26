@@ -121,7 +121,7 @@ export function CharacterProfileEditor({ profile, onChange, active, onToggle }: 
                         <button
                             onClick={addTrait}
                             disabled={activeTraits.length >= 10}
-                            className="flex items-center gap-1 text-[10px] text-terminal/70 hover:text-terminal disabled:opacity-30 disabled:cursor-not-allowed"
+                            className="tap-expand flex items-center gap-1 text-[10px] text-terminal/70 hover:text-terminal disabled:opacity-30 disabled:cursor-not-allowed"
                         >
                             <Plus size={12} /> Add
                         </button>

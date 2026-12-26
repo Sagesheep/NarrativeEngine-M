@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../../../utils/llmCall', () => ({ llmCall: vi.fn() }));
 
-import { reconcileBooks, unbookedSealed, enforceBreaks, rankBooks, rankBooksByHits, bookOfScene, isBookPickConfident, makeBook, nextBookId, bookOf, BOOK_AUTO_CLOSE_CHAPTERS } from '../bookEngine';
+import { reconcileBooks, unbookedSealed, enforceBreaks, rankBooks, rankBooksByHits, bookOfScene, isBookPickConfident, makeBook, nextBookId, bookOf, BOOK_AUTO_CLOSE_CHAPTERS, KEEP_LOOSE_CHAPTERS, bindableChapters, chaptersDueForBook } from '../bookEngine';
 import { boostBookChapters } from '../archiveChapterEngine';
 import { renderLodChapters } from '../../payload/lodRenderer';
 import type { ArchiveBook, ArchiveChapter, ChatMessage } from '../../../types';
@@ -75,14 +75,34 @@ describe('reconcileBooks', () => {
 
 describe('enforceBreaks', () => {
     it('keeps proposed breaks in order and never lets a book exceed the max', () => {
-        const chapters = run(25, false);
-        const breaks = enforceBreaks(chapters, ['CH04', 'CH99', 'CH20']);
-        expect(breaks).toEqual(['CH04', 'CH14', 'CH20']);
-        expect(BOOK_AUTO_CLOSE_CHAPTERS).toBe(10);
+        expect(enforceBreaks(run(50, false), ['CH04', 'CH99', 'CH40'])).toEqual(['CH04', 'CH24', 'CH40']);
+        expect(BOOK_AUTO_CLOSE_CHAPTERS).toBe(20);
     });
 
     it('falls back to fixed groups with no proposal', () => {
-        expect(enforceBreaks(run(21, false), [])).toEqual(['CH10', 'CH20']);
+        expect(enforceBreaks(run(41, false), [])).toEqual(['CH20', 'CH40']);
+    });
+});
+
+describe('auto-close', () => {
+    it('the newest KEEP_LOOSE_CHAPTERS sealed chapters are never bindable', () => {
+        expect(KEEP_LOOSE_CHAPTERS).toBe(10);
+        // 15 sealed + 1 open: only the oldest 5 sealed may go into a book.
+        expect(bindableChapters(run(16), []).map(c => c.chapterId)).toEqual(['CH01', 'CH02', 'CH03', 'CH04', 'CH05']);
+        expect(bindableChapters(run(8), [])).toEqual([]);
+    });
+
+    it('waits for a full book on top of the loose ten, then binds the oldest twenty', () => {
+        expect(chaptersDueForBook(run(30), [])).toBeNull(); // 29 sealed
+        const due = chaptersDueForBook(run(31), [])!; // 30 sealed: the just-sealed CH30 stays loose
+        expect(due.map(c => c.chapterId)).toEqual(run(20).map(c => c.chapterId));
+        expect(due.some(c => c.chapterId === 'CH30')).toBe(false);
+    });
+
+    it('after a book, the next waits for twenty more past the loose ten', () => {
+        const books = [book('BK01', 1, 100)]; // CH01-CH20
+        expect(chaptersDueForBook(run(50), books)).toBeNull(); // CH21-CH49 sealed: 29
+        expect(chaptersDueForBook(run(51), books)!.map(c => c.chapterId)[0]).toBe('CH21');
     });
 });
 

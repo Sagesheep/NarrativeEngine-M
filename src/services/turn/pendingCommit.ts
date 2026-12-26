@@ -89,6 +89,7 @@ function settleCommittedNotebook(
     commitState: TurnState,
     text: string,
     userMessage: string,
+    messageId?: string,
 ): Promise<void> {
     try {
         const job = snapshot ? takeNotebookJob(snapshot.snapshotId, text) : undefined;
@@ -107,7 +108,7 @@ function settleCommittedNotebook(
             notebook: store.context.notebook ?? [],
             getProvider: () => commitState.getFreshAuxiliaryProvider?.(),
         });
-        return settleNotebookJob(committedJob);
+        return settleNotebookJob(committedJob, undefined, messageId);
     } catch (e) {
         console.warn('[SceneNotebook] commit update failed:', e);
         return Promise.resolve();
@@ -317,7 +318,7 @@ async function commitPendingTurnOnce(): Promise<void> {
         pendingMsg.id,
     );
     store.updateContext({ lastSceneStakes: sceneStakes });
-    await settleCommittedNotebook(snapshot, commitState, text, displayInput);
+    await settleCommittedNotebook(snapshot, commitState, text, displayInput, pendingMsg.id);
 
     // Auto-condense check — moved to commit (was in the orchestrator completion callback).
     if (commitState.settings.autoCondenseEnabled) {

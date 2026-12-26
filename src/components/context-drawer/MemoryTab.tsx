@@ -341,14 +341,14 @@ export function MemoryTab() {
             <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
                 <button
                     onClick={() => setTab('facts')}
-                    className={`flex items-center gap-0.5 text-[9px] uppercase tracking-widest font-bold px-1.5 py-0.5 rounded whitespace-nowrap ${tab === 'facts' ? 'text-amber-400 bg-amber-500/10' : 'text-text-dim'}`}
+                    className={`flex items-center gap-0.5 text-[10px] md:text-[9px] uppercase tracking-widest font-bold px-2 py-2 md:px-1.5 md:py-0.5 rounded whitespace-nowrap ${tab === 'facts' ? 'text-amber-400 bg-amber-500/10' : 'text-text-dim'}`}
                 >
                     Facts ({activeCount})
                 </button>
                 {reviewEntries.length > 0 && (
                     <button
                         onClick={() => setTab('review')}
-                        className={`flex items-center gap-0.5 text-[9px] uppercase tracking-widest font-bold px-1.5 py-0.5 rounded whitespace-nowrap ${tab === 'review' ? 'text-amber-400 bg-amber-500/10' : 'text-text-dim'}`}
+                        className={`flex items-center gap-0.5 text-[10px] md:text-[9px] uppercase tracking-widest font-bold px-2 py-2 md:px-1.5 md:py-0.5 rounded whitespace-nowrap ${tab === 'review' ? 'text-amber-400 bg-amber-500/10' : 'text-text-dim'}`}
                     >
                         <AlertTriangle size={9} />
                         Rev ({reviewEntries.length})
@@ -368,7 +368,7 @@ export function MemoryTab() {
                     <button
                         onClick={handleStartDedup}
                         disabled={dedupRunning}
-                        className="flex items-center gap-1 text-[9px] uppercase tracking-widest font-bold px-1.5 py-0.5 rounded text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex items-center gap-1 text-[10px] md:text-[9px] uppercase tracking-widest font-bold px-2 py-2 md:px-1.5 md:py-0.5 rounded text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         <Sparkles size={9} />
                         Find Duplicates
@@ -376,7 +376,7 @@ export function MemoryTab() {
                     <button
                         onClick={handleStartSimilarity}
                         disabled={simRunning}
-                        className="flex items-center gap-1 text-[9px] uppercase tracking-widest font-bold px-1.5 py-0.5 rounded text-purple-400 bg-purple-500/10 hover:bg-purple-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex items-center gap-1 text-[10px] md:text-[9px] uppercase tracking-widest font-bold px-2 py-2 md:px-1.5 md:py-0.5 rounded text-purple-400 bg-purple-500/10 hover:bg-purple-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         title="Group facts by subject and assign/repair subject tokens. Does NOT disable or delete any fact."
                     >
                         <Link2 size={9} />
@@ -385,7 +385,7 @@ export function MemoryTab() {
                     <button
                         onClick={handleBuildCurrentState}
                         disabled={stateRunning || simRunning}
-                        className="flex items-center gap-1 text-[9px] uppercase tracking-widest font-bold px-1.5 py-0.5 rounded text-ice bg-ice/10 hover:bg-ice/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex items-center gap-1 text-[10px] md:text-[9px] uppercase tracking-widest font-bold px-2 py-2 md:px-1.5 md:py-0.5 rounded text-ice bg-ice/10 hover:bg-ice/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         title="Sort existing facts into state slots so only the newest value per slot is sent to the GM. Older values are kept as 'replaced'."
                     >
                         <Layers size={9} />
@@ -395,7 +395,7 @@ export function MemoryTab() {
                         <button
                             onClick={handleReviewPromises}
                             disabled={promiseRunning || stateRunning || simRunning}
-                            className="flex items-center gap-1 text-[9px] uppercase tracking-widest font-bold px-1.5 py-0.5 rounded text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="flex items-center gap-1 text-[10px] md:text-[9px] uppercase tracking-widest font-bold px-2 py-2 md:px-1.5 md:py-0.5 rounded text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             title="Close promises the story already kept, broke or moved past, and merge repeats. New seals close promises automatically."
                         >
                             <Handshake size={9} />
@@ -405,7 +405,7 @@ export function MemoryTab() {
                     {(simRunning || stateRunning || promiseRunning) && (
                         <button
                             onClick={handleStopSimilarity}
-                            className="flex items-center gap-0.5 text-[9px] text-red-400 hover:text-red-300 px-1"
+                            className="tap-expand flex items-center gap-0.5 text-[9px] text-red-400 hover:text-red-300 px-1"
                         >
                             <X size={9} /> Stop
                         </button>
@@ -435,7 +435,7 @@ export function MemoryTab() {
                             className="flex-1 min-w-0 bg-transparent text-[16px] md:text-[11px] text-text-primary py-1 outline-none"
                         />
                         {query && (
-                            <button onClick={() => setQuery('')} className="text-text-dim hover:text-red-400 p-0.5" title="Clear search"><X size={10} /></button>
+                            <button onClick={() => setQuery('')} className="tap-expand text-text-dim hover:text-red-400 p-0.5" title="Clear search"><X size={10} /></button>
                         )}
                     </div>
                     <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
@@ -443,7 +443,7 @@ export function MemoryTab() {
                             <button
                                 key={f.id}
                                 onClick={() => setFilter(f.id)}
-                                className={`text-[9px] uppercase tracking-widest font-bold px-1.5 py-0.5 rounded whitespace-nowrap ${filter === f.id ? 'text-ice bg-ice/10' : 'text-text-dim'}`}
+                                className={`text-[10px] md:text-[9px] uppercase tracking-widest font-bold px-2 py-2 md:px-1.5 md:py-0.5 rounded whitespace-nowrap ${filter === f.id ? 'text-ice bg-ice/10' : 'text-text-dim'}`}
                             >
                                 {f.label}
                             </button>
@@ -463,19 +463,19 @@ export function MemoryTab() {
                 <div className="flex items-center gap-1">
                     <button
                         onClick={() => setFactsView('chapter')}
-                        className={`text-[9px] uppercase tracking-widest font-bold px-1.5 py-0.5 rounded ${factsView === 'chapter' ? 'text-terminal bg-terminal/10' : 'text-text-dim'}`}
+                        className={`text-[10px] md:text-[9px] uppercase tracking-widest font-bold px-2 py-2 md:px-1.5 md:py-0.5 rounded ${factsView === 'chapter' ? 'text-terminal bg-terminal/10' : 'text-text-dim'}`}
                     >
                         By Chapter
                     </button>
                     <button
                         onClick={() => setFactsView('topic')}
-                        className={`text-[9px] uppercase tracking-widest font-bold px-1.5 py-0.5 rounded ${factsView === 'topic' ? 'text-terminal bg-terminal/10' : 'text-text-dim'}`}
+                        className={`text-[10px] md:text-[9px] uppercase tracking-widest font-bold px-2 py-2 md:px-1.5 md:py-0.5 rounded ${factsView === 'topic' ? 'text-terminal bg-terminal/10' : 'text-text-dim'}`}
                     >
                         By Topic
                     </button>
                     <button
                         onClick={() => setFactsView('subject')}
-                        className={`text-[9px] uppercase tracking-widest font-bold px-1.5 py-0.5 rounded ${factsView === 'subject' ? 'text-terminal bg-terminal/10' : 'text-text-dim'}`}
+                        className={`text-[10px] md:text-[9px] uppercase tracking-widest font-bold px-2 py-2 md:px-1.5 md:py-0.5 rounded ${factsView === 'subject' ? 'text-terminal bg-terminal/10' : 'text-text-dim'}`}
                     >
                         By Subject
                     </button>

@@ -5,7 +5,10 @@ import { hapticMedium } from '../utils/haptics';
 import { useShallow } from 'zustand/react/shallow';
 import { addNpcFromSelection } from '../services/npc';
 import type { AiTier, HeaderActionId } from '../types';
-import { HEADER_ACTIONS, DEFAULT_HEADER_SHORTCUTS, getHeaderAction, contextTabOf, type HeaderActionDef } from './header/headerActions';
+import { HEADER_ACTIONS, DEFAULT_HEADER_SHORTCUTS, getHeaderAction, contextTabOf, shortcutsThatFit, type HeaderActionDef } from './header/headerActions';
+
+/** Space between header buttons (Tailwind gap-1). */
+const SHORTCUT_GAP_PX = 4;
 
 const TIER_CYCLE: Record<AiTier, AiTier> = { lite: 'pro', pro: 'max', max: 'lite' };
 
@@ -149,6 +152,23 @@ export function Header() {
     const npcProcessingRef = useRef(false);
     const [overflowOpen, setOverflowOpen] = useState(false);
     const overflowRef = useRef<HTMLDivElement>(null);
+    // Shortcut buttons that fit beside Exit and ⋮; the rest move into the ⋮ menu.
+    const shortcutRowRef = useRef<HTMLDivElement>(null);
+    const shortcutWidthRef = useRef(48);
+    const [shortcutFit, setShortcutFit] = useState(Infinity);
+    useEffect(() => {
+        const row = shortcutRowRef.current;
+        if (!row || typeof ResizeObserver === 'undefined') return;
+        const measure = () => {
+            const button = row.querySelector('button');
+            if (button && button.offsetWidth > 0) shortcutWidthRef.current = button.offsetWidth;
+            setShortcutFit(shortcutsThatFit(row.clientWidth, shortcutWidthRef.current, SHORTCUT_GAP_PX));
+        };
+        const observer = new ResizeObserver(measure);
+        observer.observe(row);
+        measure();
+        return () => observer.disconnect();
+    }, []);
     const [deepSearchSheetOpen, setDeepSearchSheetOpen] = useState(false);
 
     useEffect(() => {
@@ -354,8 +374,12 @@ export function Header() {
     const states = new Map(HEADER_ACTIONS.map(a => [a.id, actionState(a.id)]));
     const isAvailable = (id: HeaderActionId) => states.get(id)!.available !== false;
     const shortcutIds = settings.headerShortcuts ?? DEFAULT_HEADER_SHORTCUTS;
-    const shortcuts = shortcutIds.filter(isAvailable).map(getHeaderAction);
-    const menuActions = HEADER_ACTIONS.filter(a => !shortcutIds.includes(a.id) && isAvailable(a.id));
+    const allShortcuts = shortcutIds.filter(isAvailable).map(getHeaderAction);
+    const shortcuts = allShortcuts.slice(0, shortcutFit);
+    const menuActions = [
+        ...allShortcuts.slice(shortcutFit),
+        ...HEADER_ACTIONS.filter(a => !shortcutIds.includes(a.id) && isAvailable(a.id)),
+    ];
 
     return (
         <>
@@ -378,7 +402,7 @@ export function Header() {
                 </span>
             )}
 
-            <div className="flex items-center gap-1">
+            <div ref={shortcutRowRef} className="flex flex-1 min-w-0 items-center gap-1 overflow-hidden">
                 {shortcuts.map(def => {
                     const state = states.get(def.id)!;
                     const Icon = def.icon;
@@ -401,7 +425,7 @@ export function Header() {
                 })}
             </div>
 
-            <div className="ml-auto flex items-center gap-1">
+            <div className="ml-auto flex shrink-0 items-center gap-1">
                 <button
                     onClick={handleExit}
                     className="text-text-dim hover:text-ember transition-colors p-1 touch-btn"
@@ -434,13 +458,24 @@ export function Header() {
                                         title={state.title}
                                     >
                                         {state.busy ? <Loader2 size={14} className="animate-spin" /> : <Icon size={14} />} {def.label}
+                                        {state.badge !== undefined && (
+                                            <span className="ml-auto min-w-[16px] h-[16px] px-1 rounded-full bg-amber-500 text-[10px] leading-[16px] text-black font-bold text-center">
+                                                {state.badge}
+                                            </span>
+                                        )}
                                     </button>
                                 );
                             })}
                             {menuActions.length > 0 && <div className="my-1 border-t border-border" />}
                             <button
                                 onClick={() => {
-                                    if (activeCampaignId) api.backup.create(activeCampaignId, { trigger: 'manual', isAuto: false });
+                                    if (activeCampaignId) {
+                                        api.backup.create(activeCampaignId, { trigger: 'manual', isAuto: false })
+                                            .then(res => res.skipped
+                                                ? toast.info('Nothing to back up yet: play a turn first')
+                                                : toast.success('Backup saved'))
+                                            .catch(err => toast.error(`Backup failed: ${err instanceof Error ? err.message : String(err)}`));
+                                    }
                                     setOverflowOpen(false);
                                 }}
                                 className={`${MENU_ITEM_CLASS} text-text-dim`}

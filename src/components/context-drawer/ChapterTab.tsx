@@ -11,7 +11,7 @@ import { sealSceneBudget } from '../../services/archive';
 import { relabelChapterFacts } from '../../services/campaign-state';
 import type { ArchiveChapter } from '../../types';
 import { applyActiveSlotThinking } from '../../store/slices/slotThinking';
-import { bookOf, unbookedSealed } from '../../services/archive/bookEngine';
+import { bookOf, unbookedSealed, BOOK_AUTO_CLOSE_CHAPTERS, KEEP_LOOSE_CHAPTERS } from '../../services/archive/bookEngine';
 import { closeBookThrough, proposeBooksForExisting, buildBooks, regenerateBook, updateBook, removeLastBook } from '../../services/archive/bookService';
 import { BookCard } from './BookCard';
 import { appConfirm } from '../ConfirmSheet';
@@ -150,7 +150,7 @@ export function ChapterTab() {
             const left = candidates.length - from;
             if (!await appConfirm({
                 title: `Build ${breaks.length} book${breaks.length === 1 ? '' : 's'}`,
-                body: `Suggested books (split at story breaks, max 10 chapters each):\n\n${groups.join('\n')}${left > 0 ? `\n\n${left} newer chapter${left === 1 ? '' : 's'} stay loose until the current arc ends.` : ''}\n\nEach book gets an AI-written summary. You can unbind the newest book later and bind by hand with "End Book Here".`,
+                body: `Suggested books (split at story breaks, max ${BOOK_AUTO_CLOSE_CHAPTERS} chapters each):\n\n${groups.join('\n')}${left > 0 ? `\n\n${left} newer chapter${left === 1 ? '' : 's'} stay loose (the newest ${KEEP_LOOSE_CHAPTERS} always do, so the GM keeps their own summaries).` : ''}\n\nEach book gets an AI-written summary. You can unbind the newest book later and bind by hand with "End Book Here".`,
                 confirmLabel: 'Build',
             })) return;
             const next = await buildBooks(activeCampaignId, breaks, provider, msg => toast.info(msg));
@@ -482,7 +482,7 @@ export function ChapterTab() {
                                 <span>Catch Up Campaign ({missingSummaries} chapter{missingSummaries === 1 ? '' : 's'} without summary)</span>
                             </button>
                         )}
-                        {endBookIds.size > 0 && (
+                        {endBookIds.size > KEEP_LOOSE_CHAPTERS && (
                             <button
                                 onClick={handleBuildBooks}
                                 disabled={bookBusy !== null}

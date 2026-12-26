@@ -577,6 +577,21 @@
     justify-content: center;
   }
 
+  /* Small icon/text buttons in dense rows: keep the look, widen the hit area
+     to ~44px with an invisible overlay so a thumb can land on them. */
+  .tap-expand {
+    position: relative;
+  }
+  .tap-expand::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 40px);
+    transform: translate(-50%, -50%);
+  }
+
   /* Prevent WebView auto-zoom on input focus */
   input[type="text"],
   input[type="number"],

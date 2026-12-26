@@ -4,7 +4,7 @@
  */
 
 import type { HexAxis, PersonalityHex } from '../../types';
-import { TRAIT_VOCAB, TRAIT_NAMES } from './agencyPools';
+import { TRAIT_VOCAB, TRAIT_NAMES, canonicalTrait } from './agencyPools';
 
 export const HEX_AXES: readonly HexAxis[] = ['drive', 'diligence', 'boldness', 'warmth', 'empathy', 'composure'];
 export const MATURE_TRAITS = new Set(TRAIT_VOCAB.filter(t => t.tier === 'mature').map(t => t.text));
@@ -35,8 +35,8 @@ export function validateTraits(raw: unknown, matureMode: boolean): string[] {
     if (!Array.isArray(raw)) return [];
     const out: string[] = [];
     for (const item of raw) {
-        const t = String(item).toLowerCase().trim();
-        if (!KNOWN_TRAITS.has(t)) continue;
+        const t = canonicalTrait(String(item));
+        if (!t) continue;
         if (!matureMode && MATURE_TRAITS.has(t)) continue;
         if (out.includes(t)) continue;
         out.push(t);

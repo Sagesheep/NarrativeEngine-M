@@ -484,7 +484,7 @@ function DiceFairnessSection({ context, updateContext }: DiceFairnessSectionProp
                 <div className="space-y-2">
                     <div className="flex items-center justify-between">
                         <span className="text-[10px] text-text-dim uppercase tracking-wider font-bold">Die Types</span>
-                        <button onClick={addDieType} className="flex items-center gap-1 text-[9px] text-terminal hover:text-text-primary transition-colors">
+                        <button onClick={addDieType} className="tap-expand flex items-center gap-1 text-[9px] text-terminal hover:text-text-primary transition-colors">
                             <Plus size={9} /> Add
                         </button>
                     </div>
@@ -496,7 +496,7 @@ function DiceFairnessSection({ context, updateContext }: DiceFairnessSectionProp
                                 <div className="flex items-center gap-2 px-2 py-1.5">
                                     <button
                                         onClick={() => setExpandedDie(isExpanded ? null : die.id)}
-                                        className="text-text-dim hover:text-text-primary transition-colors"
+                                        className="tap-expand text-text-dim hover:text-text-primary transition-colors"
                                     >
                                         {isExpanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
                                     </button>
@@ -525,7 +525,7 @@ function DiceFairnessSection({ context, updateContext }: DiceFairnessSectionProp
                                         <span className="text-[9px] text-text-dim">{die.bands.length} bands</span>
                                         <button
                                             onClick={() => removeDieType(die.id)}
-                                            className="text-text-dim hover:text-danger transition-colors"
+                                            className="tap-expand text-text-dim hover:text-danger transition-colors"
                                             title="Remove die type"
                                         >
                                             <Trash2 size={10} />
@@ -568,7 +568,7 @@ function DiceFairnessSection({ context, updateContext }: DiceFairnessSectionProp
                                                 />
                                                 <button
                                                     onClick={() => removeBand(die.id, band.id)}
-                                                    className="text-text-dim hover:text-danger transition-colors"
+                                                    className="tap-expand text-text-dim hover:text-danger transition-colors"
                                                 >
                                                     <Trash2 size={9} />
                                                 </button>
@@ -576,7 +576,7 @@ function DiceFairnessSection({ context, updateContext }: DiceFairnessSectionProp
                                         ))}
                                         <button
                                             onClick={() => addBand(die.id)}
-                                            className="flex items-center gap-1 text-[9px] text-terminal hover:text-text-primary transition-colors py-1"
+                                            className="tap-expand flex items-center gap-1 text-[9px] text-terminal hover:text-text-primary transition-colors py-1"
                                         >
                                             <Plus size={9} /> Add Band
                                         </button>
@@ -594,7 +594,7 @@ function DiceFairnessSection({ context, updateContext }: DiceFairnessSectionProp
                         <button
                             onClick={addCategory}
                             disabled={diceSystem.categories.length >= 10}
-                            className="flex items-center gap-1 text-[9px] text-terminal hover:text-text-primary transition-colors disabled:opacity-30"
+                            className="tap-expand flex items-center gap-1 text-[9px] text-terminal hover:text-text-primary transition-colors disabled:opacity-30"
                         >
                             <Plus size={9} /> Add
                         </button>
@@ -618,7 +618,7 @@ function DiceFairnessSection({ context, updateContext }: DiceFairnessSectionProp
                             </select>
                             <button
                                 onClick={() => removeCategory(cat.id)}
-                                className="text-text-dim hover:text-danger transition-colors"
+                                className="tap-expand text-text-dim hover:text-danger transition-colors"
                             >
                                 <Trash2 size={10} />
                             </button>
@@ -763,7 +763,7 @@ function NpcAppearanceSection({ context, updateContext }: NpcAppearanceSectionPr
                                     </div>
                                     <button
                                         onClick={() => removeCharacter(c.name)}
-                                        className="text-text-dim hover:text-danger transition-colors shrink-0 ml-2"
+                                        className="tap-expand text-text-dim hover:text-danger transition-colors shrink-0 ml-2"
                                         title="Remove from appearance pool"
                                     >
                                         <Trash2 size={12} />

@@ -10,6 +10,7 @@ import { hexDelta } from './agencyDrift';
 import { isCanon, anchorCanonHex, stripCanonLockedFields } from './npcCanon';
 import { legacyAffinityDescriptor, llmParseJson } from './npcShared';
 import { sanitizeSignatureKit } from './signatureKit';
+import { mergeAppearance } from './appearanceMerge';
 import {
     APPEARANCE_UPDATE_RULES, JSON_ONLY_FOOTER, ANCHOR_BEFORE_INPUT,
     INPUT_DELIMITER, TTRPG_PERSONA_STATE_ANALYZER, joinPromptSections,
@@ -114,6 +115,14 @@ Corrected: the loadout did not change — send no signatureKit at all.`,
                     delete (changes as Partial<NPCEntry>).drives;
                     delete (changes as Partial<NPCEntry>).affinity;
                     delete (changes as Partial<NPCEntry>).pcRelation;
+
+                    // Appearance — a bare change ("now wears a navy shirt") is added to the
+                    // stored paragraph instead of replacing it.
+                    if (changes.appearance !== undefined) {
+                        const merged = mergeAppearance(targetNpc.appearance, changes.appearance);
+                        if (merged && merged !== targetNpc.appearance) changes.appearance = merged;
+                        else delete (changes as Partial<NPCEntry>).appearance;
+                    }
 
                     const tonePatch = tonePatchById.get(targetNpc.id);
                     if (tonePatch) { Object.assign(changes, tonePatch); handledToneIds.add(targetNpc.id); }

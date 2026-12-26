@@ -36,6 +36,17 @@ export const contextTabOf = (id: `tab:${ContextTabId}`): ContextTabId => id.slic
 /** The header as it was before shortcuts were configurable. */
 export const DEFAULT_HEADER_SHORTCUTS: readonly HeaderActionId[] = ['dice', 'loot', 'pin', 'deepSearch', 'loreCheck', 'rename', 'addNpc'];
 
+/**
+ * How many shortcut buttons fit in a row `available` px wide, each `buttonWidth`
+ * px with `gap` px between them. Phones are narrower than the default seven
+ * 48px buttons plus Exit and ⋮, so the ones that don't fit go to the ⋮ menu
+ * instead of widening the page.
+ */
+export function shortcutsThatFit(available: number, buttonWidth: number, gap: number): number {
+    if (!(available > 0) || !(buttonWidth > 0)) return 0;
+    return Math.max(0, Math.floor((available + gap) / (buttonWidth + gap)));
+}
+
 /** Drops unknown and duplicate ids; anything that isn't a list falls back to the default. */
 export function normalizeHeaderShortcuts(value: unknown): HeaderActionId[] {
     if (!Array.isArray(value)) return [...DEFAULT_HEADER_SHORTCUTS];

@@ -1,7 +1,7 @@
 import type { LLMProvider, SamplingConfig } from '../../types';
-import type { LLMChatMessage, OpenAICompletionResponse } from '../../types/llmMessages';
+import type { LLMChatMessage } from '../../types/llmMessages';
 import { uid } from '../../utils/uid';
-import { getApiFormat, getChatUrl, getModelsUrl, buildChatHeaders, buildChatBody, extractContent, extractStreamDelta, extractStreamToolCall, thinkingControlFor } from '../../utils/llmApiHelper';
+import { getApiFormat, getChatUrl, getModelsUrl, buildChatHeaders, buildChatBody, extractFullReply, extractStreamDelta, extractStreamToolCall, thinkingControlFor } from '../../utils/llmApiHelper';
 import { isThinkingControlRejection, markThinkingControlRefused } from '../../utils/thinkingControl';
 import { ensureModelCatalog, ensureOpenRouterServiceTiers } from './modelCatalog';
 import { isAbortError } from '../../types/llmMessages';
@@ -30,6 +30,53 @@ function refusedThinking(provider: LLMProvider, status: number, errText: string)
     return true;
 }
 
+type ToolCall = { id: string; name: string; arguments: string };
+
+/**
+ * DeepSeek and some local models write a tool call into the reply text as DSML
+ * markup. Returns the call and the text before it, or null when there is none.
+ */
+function parseDsmlToolCall(text: string): { text: string; toolCall: ToolCall } | null {
+    if (!text.includes('<\uFF5CDSML\uFF5C>function_calls>')) return null;
+    const funcMatch = text.match(/<\uFF5CDSML\uFF5C>invoke name="([^"]+)">/);
+    if (!funcMatch) return null;
+    let tcArgs = '';
+    const paramRegex = /<\uFF5CDSML\uFF5Cparameter name="([^"]+)"[^>]*>([\s\S]*?)<\/\uFF5CDSML\uFF5Cparameter>/g;
+    let match;
+    const argsObj: Record<string, unknown> = {};
+
+    while ((match = paramRegex.exec(text)) !== null) {
+        argsObj[match[1]] = match[2].trim();
+    }
+
+    if (Object.keys(argsObj).length > 0) {
+        tcArgs = JSON.stringify(argsObj);
+    } else {
+        const fallbackQueryMatch = text.match(/>([^<]+)<\/\uFF5CDSML\uFF5Cparameter>/);
+        if (fallbackQueryMatch) {
+            tcArgs = JSON.stringify({ query: fallbackQueryMatch[1].trim() });
+        } else if (text.includes('string="true">')) {
+            const directMatch = text.split('string="true">')[1]?.split('</')[0];
+            if (directMatch) {
+                tcArgs = JSON.stringify({ query: directMatch.trim() });
+            }
+        }
+    }
+
+    return {
+        text: text.split('<\uFF5CDSML\uFF5C>function_calls>')[0].trim(),
+        toolCall: { id: uid(), name: funcMatch[1], arguments: tcArgs },
+    };
+}
+
+/** Text, reasoning and tool call of a buffered (non-streamed) story reply. */
+function readBufferedReply(data: unknown, provider: LLMProvider) {
+    const reply = extractFullReply(data, provider);
+    const format = getApiFormat(provider);
+    const dsml = !reply.toolCall && format !== 'claude' && format !== 'gemini' ? parseDsmlToolCall(reply.text) : null;
+    return dsml ? { ...reply, ...dsml } : reply;
+}
+
 /**
  * Native story turn over CapacitorHttp (bypasses WebView CORS). Non-streaming: the
  * full response is buffered, so the story arrives as a single chunk. Used when
@@ -47,6 +94,7 @@ async function nativeNonStreamStory(
     onDone: (text: string, toolCall?: { id: string; name: string; arguments: string }, reasoningContent?: string) => void,
     onError: (err: string) => void,
     timeoutMs: number,
+    signal?: AbortSignal,
 ): Promise<void> {
     // Fallback path may arrive with a streaming URL in scope — recompute non-stream
     // (critical for Gemini: :generateContent, not :streamGenerateContent).
@@ -82,20 +130,28 @@ async function nativeNonStreamStory(
             nativeCall.settleError('error', `API error ${nativeRes.status}`);
             console.warn(`[story-gen] http error ${nativeRes.status} after ${Date.now() - nativeStartedAt}ms (native non-stream)`);
             if (refusedThinking(provider, nativeRes.status, JSON.stringify(nativeRes.data))) {
-                await nativeNonStreamStory(provider, messages, format, headers, tools, sampling, onChunk, onDone, onError, timeoutMs);
+                await nativeNonStreamStory(provider, messages, format, headers, tools, sampling, onChunk, onDone, onError, timeoutMs, signal);
                 return;
             }
             onError(`API error ${nativeRes.status}: ${JSON.stringify(nativeRes.data)}`);
             return;
         }
-        const nativeText = extractContent(nativeRes.data, provider);
+        if (signal?.aborted) {
+            // Stopped while waiting: drop the late reply, so it can't write to the
+            // chat or start a tool call for a turn the player has ended.
+            settled = true;
+            nativeCall.settleError('aborted');
+            console.warn('[story-gen] aborted (native non-stream)');
+            onError('__ABORT__');
+            return;
+        }
+        const { text: nativeText, reasoning: nativeReasoning, toolCall: nativeToolCall } = readBufferedReply(nativeRes.data, provider);
         recordCacheUsage(STORY_LABEL, (nativeRes.data as { usage?: LLMUsage })?.usage);
-        const nativeReasoning = (nativeRes.data as OpenAICompletionResponse)?.choices?.[0]?.message?.reasoning_content as string | undefined;
         settled = true;
-        nativeCall.settleSuccess({ chars: nativeText.length, durationMs: Date.now() - nativeStartedAt, streaming: false, native: true });
+        nativeCall.settleSuccess({ chars: nativeText.length, durationMs: Date.now() - nativeStartedAt, streaming: false, native: true, toolCall: nativeToolCall?.name ?? null });
         console.info(`[story-gen] done (native non-stream) chars=${nativeText.length} durationMs=${Date.now() - nativeStartedAt}`);
-        onChunk(nativeText);
-        onDone(nativeText, undefined, nativeReasoning || undefined);
+        if (nativeText) onChunk(nativeText);
+        onDone(nativeText, nativeToolCall, nativeReasoning || undefined);
     } catch (e) {
         if (!settled) {
             settled = true;
@@ -143,7 +199,7 @@ export async function sendMessage(
 
         // On native with streaming OFF: use CapacitorHttp to bypass WebView CORS restrictions.
         if (Capacitor.isNativePlatform() && !useStreaming) {
-            await nativeNonStreamStory(provider, messages, format, headers, tools, sampling, onChunk, onDone, onError, timeoutMs);
+            await nativeNonStreamStory(provider, messages, format, headers, tools, sampling, onChunk, onDone, onError, timeoutMs, abortController?.signal);
             return;
         }
 
@@ -202,7 +258,7 @@ export async function sendMessage(
             if (Capacitor.isNativePlatform() && !isAbortError(fetchErr)) {
                 console.warn(`[story-gen] streaming fetch failed on native (${fetchErr instanceof Error ? fetchErr.message : 'unknown'}); falling back to CapacitorHttp non-stream`);
                 settleTrackerError('error', 'stream-fallback');
-                await nativeNonStreamStory(provider, messages, format, headers, tools, sampling, onChunk, onDone, onError, timeoutMs);
+                await nativeNonStreamStory(provider, messages, format, headers, tools, sampling, onChunk, onDone, onError, timeoutMs, controller.signal);
                 return;
             }
             throw fetchErr;
@@ -222,13 +278,12 @@ export async function sendMessage(
 
         if (!useStreaming) {
             const data = await res.json();
-            const text = extractContent(data, provider);
+            const { text, reasoning, toolCall } = readBufferedReply(data, provider);
             recordCacheUsage(STORY_LABEL, (data as { usage?: LLMUsage })?.usage);
-            const reasoning = (data as OpenAICompletionResponse)?.choices?.[0]?.message?.reasoning_content as string | undefined;
-            settleSuccess({ chars: text.length, durationMs: Date.now() - startedAt, streaming: false });
+            settleSuccess({ chars: text.length, durationMs: Date.now() - startedAt, streaming: false, toolCall: toolCall?.name ?? null });
             console.info(`[story-gen] done (non-stream) chars=${text.length} durationMs=${Date.now() - startedAt}`);
-            onChunk(text);
-            onDone(text, undefined, reasoning || undefined);
+            if (text) onChunk(text);
+            onDone(text, toolCall, reasoning || undefined);
             return;
         }
 
@@ -346,38 +401,12 @@ export async function sendMessage(
             }
         }
 
-        // --- DeepSeek / Local Model Fallback Parsing ---
-        if (format !== 'claude' && format !== 'gemini' && !tcName && fullText.includes('<\uFF5CDSML\uFF5C>function_calls>')) {
-            const funcMatch = fullText.match(/<\uFF5CDSML\uFF5C>invoke name="([^"]+)">/);
-            if (funcMatch) {
-                tcName = funcMatch[1];
-                tcId = uid();
-
-                const paramRegex = /<\uFF5CDSML\uFF5Cparameter name="([^"]+)"[^>]*>([\s\S]*?)<\/\uFF5CDSML\uFF5Cparameter>/g;
-                let match;
-                const argsObj: Record<string, unknown> = {};
-
-                while ((match = paramRegex.exec(fullText)) !== null) {
-                    argsObj[match[1]] = match[2].trim();
-                }
-
-                if (Object.keys(argsObj).length > 0) {
-                    tcArgs = JSON.stringify(argsObj);
-                } else {
-                    const fallbackQueryMatch = fullText.match(/>([^<]+)<\/\uFF5CDSML\uFF5Cparameter>/);
-                    if (fallbackQueryMatch) {
-                        tcArgs = JSON.stringify({ query: fallbackQueryMatch[1].trim() });
-                    } else if (fullText.includes('string="true">')) {
-                        const directMatch = fullText.split('string="true">')[1]?.split('</')[0];
-                        if (directMatch) {
-                            tcArgs = JSON.stringify({ query: directMatch.trim() });
-                        }
-                    }
-                }
-
-                fullText = fullText.split('<\uFF5CDSML\uFF5C>function_calls>')[0].trim();
-                wrappedOnChunk(fullText);
-            }
+        // DeepSeek / local models may write the tool call into the text.
+        const dsml = format !== 'claude' && format !== 'gemini' && !tcName ? parseDsmlToolCall(fullText) : null;
+        if (dsml) {
+            ({ id: tcId, name: tcName, arguments: tcArgs } = dsml.toolCall);
+            fullText = dsml.text;
+            wrappedOnChunk(fullText);
         }
 
         recordCacheUsage(STORY_LABEL, streamUsage);

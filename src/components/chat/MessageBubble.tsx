@@ -507,9 +507,9 @@ export const MessageBubble = memo(function MessageBubble({
 
                 {/* Floating action row - visible on hover (desktop) or tap (mobile) */}
                 {!isEditing && (
-                    <div className={`absolute -top-3 ${msg.role === 'user' ? 'left-2' : 'right-2'} flex gap-1 bg-void-darker border border-border p-[2px] rounded z-10 opacity-100`}>
+                    <div className={`absolute -top-5 md:-top-3 ${msg.role === 'user' ? 'left-2' : 'right-2'} flex gap-1.5 md:gap-1 bg-void-darker border border-border p-[2px] rounded z-10 opacity-100 [&_svg]:size-3 md:[&_svg]:size-2.5`}>
                         {msg.role !== 'system' && !isStreaming && (
-                            <button title="Edit" onClick={() => onStartEdit(msg)} className="text-text-dim hover:text-terminal p-1 bg-void-lighter rounded">
+                            <button title="Edit" onClick={() => onStartEdit(msg)} className="text-text-dim hover:text-terminal p-[7px] md:p-1 bg-void-lighter rounded">
                                 <Edit2 size={10} />
                             </button>
                         )}
@@ -517,7 +517,7 @@ export const MessageBubble = memo(function MessageBubble({
                             <button
                                 title="Browse variants (swipe)"
                                 onClick={() => onOpenSwipeSheet(msg.id)}
-                                className="text-text-dim hover:text-terminal p-1 bg-void-lighter rounded"
+                                className="text-text-dim hover:text-terminal p-[7px] md:p-1 bg-void-lighter rounded"
                             >
                                 <RefreshCw size={10} />
                             </button>
@@ -535,7 +535,7 @@ export const MessageBubble = memo(function MessageBubble({
                                         onRegenerate(msg.id);
                                     }
                                 }}
-                                className="text-text-dim hover:text-amber-400 p-1 bg-void-lighter rounded"
+                                className="text-text-dim hover:text-amber-400 p-[7px] md:p-1 bg-void-lighter rounded"
                             >
                                 <Rewind size={10} />
                             </button>
@@ -544,7 +544,7 @@ export const MessageBubble = memo(function MessageBubble({
                             <button
                                 title="Illustrate scene"
                                 onClick={() => illustrateMessage(msg.id)}
-                                className={`p-1 bg-void-lighter rounded transition-colors ${
+                                className={`p-[7px] md:p-1 bg-void-lighter rounded transition-colors ${
                                     msg.image?.status === 'ready' ? 'text-ice hover:text-ice/60' : 'text-text-dim hover:text-ice'
                                 }`}
                             >
@@ -555,7 +555,7 @@ export const MessageBubble = memo(function MessageBubble({
                             <button
                                 title={ttsPlaying ? 'Stop' : ttsFinished ? 'Replay' : 'Read aloud'}
                                 onClick={handleSpeak}
-                                className={`p-1 bg-void-lighter rounded transition-colors ${ttsPlaying ? 'text-ice' : 'text-text-dim hover:text-ice'}`}
+                                className={`p-[7px] md:p-1 bg-void-lighter rounded transition-colors ${ttsPlaying ? 'text-ice' : 'text-text-dim hover:text-ice'}`}
                             >
                                 {ttsPlaying ? <Square size={10} /> : ttsFinished ? <RotateCw size={10} /> : <Volume2 size={10} />}
                             </button>
@@ -564,7 +564,7 @@ export const MessageBubble = memo(function MessageBubble({
                             <button
                                 title={ttsPaused ? 'Resume' : 'Pause'}
                                 onClick={handlePauseResume}
-                                className="p-1 bg-void-lighter rounded text-text-dim hover:text-ice"
+                                className="p-[7px] md:p-1 bg-void-lighter rounded text-text-dim hover:text-ice"
                             >
                                 {ttsPaused ? <Play size={10} /> : <Pause size={10} />}
                             </button>
@@ -573,7 +573,7 @@ export const MessageBubble = memo(function MessageBubble({
                             <button
                                 title="Tag as Divergence"
                                 onClick={() => onTagDivergence(msg)}
-                                className={`text-text-dim hover:text-amber-400 p-1 bg-void-lighter rounded ${
+                                className={`text-text-dim hover:text-amber-400 p-[7px] md:p-1 bg-void-lighter rounded ${
                                     (msg.divergenceIds && msg.divergenceIds.length > 0) ? 'text-amber-400' : ''
                                 }`}
                             >
@@ -584,7 +584,7 @@ export const MessageBubble = memo(function MessageBubble({
                             <button
                                 title={fullMessagePin ? 'Unpin message' : 'Pin message'}
                                 onClick={handlePinToggle}
-                                className={`p-1 bg-void-lighter rounded transition-colors ${
+                                className={`p-[7px] md:p-1 bg-void-lighter rounded transition-colors ${
                                     fullMessagePin ? 'text-terminal hover:text-terminal/60' : 'text-text-dim hover:text-terminal'
                                 }`}
                             >
@@ -595,14 +595,28 @@ export const MessageBubble = memo(function MessageBubble({
                             <button
                                 title={savedToNotes ? 'Saved to Notes (save again)' : 'Save to my Notes'}
                                 onClick={handleSaveToNotes}
-                                className={`p-1 bg-void-lighter rounded transition-colors ${
+                                className={`p-[7px] md:p-1 bg-void-lighter rounded transition-colors ${
                                     savedToNotes ? 'text-ice hover:text-ice/60' : 'text-text-dim hover:text-ice'
                                 }`}
                             >
                                 <NotebookPen size={10} />
                             </button>
                         )}
-                        <button title="Delete" onClick={() => onDelete(msg.id)} className="text-text-dim hover:text-red-400 p-1 bg-void-lighter rounded">
+                        <button
+                            title="Delete"
+                            onClick={async () => {
+                                // A thumb aimed at the neighbouring Notes/Pin icon can land here, and
+                                // deleting also drops the turn's archived scene, so ask first.
+                                if (await appConfirm({
+                                    title: 'Delete message',
+                                    body: `Delete this ${msg.role === 'user' ? 'message' : 'GM reply'}? If it ended a turn, that turn's archived scene is removed too (a backup is saved first).`,
+                                    confirmLabel: 'Delete',
+                                    danger: true,
+                                })) {
+                                    onDelete(msg.id);
+                                }
+                            }}
+                            className="text-text-dim hover:text-red-400 p-[7px] md:p-1 bg-void-lighter rounded">
                             <Trash2 size={10} />
                         </button>
                     </div>

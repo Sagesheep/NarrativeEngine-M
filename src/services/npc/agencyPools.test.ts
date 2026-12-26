@@ -4,6 +4,8 @@ import {
     WANT_POOL,
     ACTION_POOL,
     TRAIT_NAMES,
+    TRAIT_ALIASES,
+    canonicalTrait,
     SHORT_WANTS,
     MEDIUM_WANTS
 } from './agencyPools';
@@ -22,6 +24,30 @@ describe('agencyPools', () => {
                 expect(typeof entry.text).toBe('string');
                 expect(typeof entry.hook).toBe('string');
                 expect(['default', 'mature']).toContain(entry.tier);
+            }
+        });
+
+        it('every alias points at a real trait and never shadows one', () => {
+            for (const [alias, target] of Object.entries(TRAIT_ALIASES)) {
+                expect(TRAIT_NAMES).toContain(target);
+                expect(TRAIT_NAMES).not.toContain(alias);
+            }
+            expect(canonicalTrait(' Composed ')).toBe('calm');
+            expect(canonicalTrait('brave')).toBe('brave');
+            expect(canonicalTrait('sparkly')).toBeUndefined();
+        });
+
+        it('keeps breadth on both sides: light and dark, default and mature', () => {
+            const has = (t: string, tier: string) => TRAIT_VOCAB.some(e => e.text === t && e.tier === tier);
+            for (const t of ['cheerful', 'gentle', 'stoic', 'brave', 'lazy', 'shy', 'oblivious', 'gruff', 'cynical', 'guilt-ridden']) {
+                expect(has(t, 'default')).toBe(true);
+            }
+            for (const t of ['cruel', 'cold-blooded', 'unhinged', 'seductive']) expect(has(t, 'mature')).toBe(true);
+            // Every axis can be pushed both ways by some default trait.
+            for (const axis of ['drive', 'diligence', 'boldness', 'warmth', 'empathy', 'composure'] as const) {
+                const mods = TRAIT_VOCAB.filter(e => e.tier === 'default').map(e => e.axisMods?.[axis] ?? 0);
+                expect(mods.some(m => m > 0)).toBe(true);
+                expect(mods.some(m => m < 0)).toBe(true);
             }
         });
 

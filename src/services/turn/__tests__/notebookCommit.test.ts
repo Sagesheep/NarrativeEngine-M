@@ -78,6 +78,7 @@ function setup(variants: string[], activeIndex = 0, notebook: NotebookNote[] = [
         pinnedExcerpts: [],
         settings: { aiTier: 'lite', autoCondenseEnabled: false },
         updateContext: vi.fn((patch: any) => { fakeState.context = { ...fakeState.context, ...patch }; }),
+        updateMessage: vi.fn((id: string, patch: any) => { fakeState.messages = fakeState.messages.map((m: any) => m.id === id ? { ...m, ...patch } : m); }),
     };
     const turnState: any = {
         activeCampaignId: 'camp',
@@ -181,6 +182,8 @@ describe('Scene Notebook at commit', () => {
         // The committed bubble is a normal message again.
         expect(fakeState.messages[1].pendingCommit).toBeUndefined();
         expect(fakeState.messages[1].content).toBe('Swipe two: the guard sleeps on.');
+        // The committed GM message remembers the notebook before its edits (for delete/rewind).
+        expect(fakeState.messages[1].notebookBefore.map((n: any) => n.text)).toEqual(['Night, raining']);
     });
 
     it('sends the auxiliary model the notebook, player message and reply — not the story payload', async () => {

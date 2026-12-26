@@ -176,7 +176,7 @@ export function pendingNotebookJobCount(): number {
  * Apply edits to the live notebook of `campaignId`. Skipped when another
  * campaign is open or the notebook is off. Returns whether anything changed.
  */
-export function applyNotebookUpdateToStore(campaignId: string, actions: NotebookAction[]): boolean {
+export function applyNotebookUpdateToStore(campaignId: string, actions: NotebookAction[], messageId?: string): boolean {
     if (actions.length === 0) return false;
     const store = storeAccess().getState();
     if (store.activeCampaignId !== campaignId) {
@@ -184,10 +184,20 @@ export function applyNotebookUpdateToStore(campaignId: string, actions: Notebook
         return false;
     }
     if (store.context.notebookActive === false) return false;
+    if (messageId && !store.messages.some(m => m.id === messageId)) {
+        console.warn('[SceneNotebook] the turn was deleted before its notebook update landed; dropped');
+        return false;
+    }
     const before = store.context.notebook ?? [];
     const next = applyNotebookActions(before, actions);
     const changed = next.length !== before.length || next.some((n, i) => n !== before[i]);
     if (changed) {
+        // Stamp the turn's GM message with the notebook as it was, once, so deleting
+        // or rewinding the turn takes its notes back out (rollbackNotebook).
+        const owner = messageId ? store.messages.find(m => m.id === messageId) : undefined;
+        if (owner && !owner.notebookBefore) {
+            store.updateMessage(owner.id, { notebookBefore: before.map(n => ({ ...n })) });
+        }
         store.updateContext({ notebook: next });
         console.log(`[SceneNotebook] ${actions.length} edit(s) applied; ${next.length} notes active`);
     }
@@ -198,10 +208,10 @@ export function applyNotebookUpdateToStore(campaignId: string, actions: Notebook
  * Wait for a committed turn's job, up to `waitMs`, and apply its edits. A result
  * that arrives later still applies (to the same campaign only). Never rejects.
  */
-export async function settleNotebookJob(job: NotebookJob, waitMs = NOTEBOOK_COMMIT_WAIT_MS): Promise<void> {
+export async function settleNotebookJob(job: NotebookJob, waitMs = NOTEBOOK_COMMIT_WAIT_MS, messageId?: string): Promise<void> {
     const apply = (actions: NotebookAction[] | null) => {
         if (!actions) return;
-        try { applyNotebookUpdateToStore(job.campaignId, actions); }
+        try { applyNotebookUpdateToStore(job.campaignId, actions, messageId); }
         catch (err) { console.warn('[SceneNotebook] apply failed:', err); }
     };
     let timer: ReturnType<typeof setTimeout> | undefined;

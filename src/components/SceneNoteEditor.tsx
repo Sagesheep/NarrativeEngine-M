@@ -55,7 +55,7 @@ export const SceneNoteEditor: React.FC = () => {
                         role="switch"
                         aria-checked={context.sceneNoteActive}
                         aria-label="Scene note on"
-                        className={`relative w-12 h-6 shrink-0 rounded-full transition-colors disabled:opacity-40 ${context.sceneNoteActive ? 'bg-terminal' : 'bg-border'}`}
+                        className={`tap-expand relative w-12 h-6 shrink-0 rounded-full transition-colors disabled:opacity-40 ${context.sceneNoteActive ? 'bg-terminal' : 'bg-border'}`}
                     >
                         <div className={`absolute top-[3px] w-4 h-4 rounded-full bg-surface transition-transform ${context.sceneNoteActive ? 'translate-x-[25px]' : 'translate-x-[3px]'}`} />
                     </button>

@@ -348,7 +348,7 @@ export function RulesManagerTab({ onBack }: { onBack?: () => void }) {
                     Rules Chunk Manager
                 </span>
                 {onBack && (
-                    <button onClick={onBack} className="text-[9px] text-text-dim hover:text-text-primary">
+                    <button onClick={onBack} className="tap-expand text-[9px] text-text-dim hover:text-text-primary">
                         ← Back
                     </button>
                 )}

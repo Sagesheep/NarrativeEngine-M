@@ -6,6 +6,7 @@ import { countTokens } from '../../services/infrastructure';
 import { uid } from '../../utils/uid';
 import { imageStorage } from '../../services/storage/imageStorage';
 import { turnSnapshotStorage } from '../../services/storage/turnSnapshotStorage';
+import { rollbackNotebook } from '../../services/turn/notebookRollback';
 
 // Re-export PinnedExcerpt from types for consumers that import from this slice
 export type { PinnedExcerpt };
@@ -541,10 +542,13 @@ export const createChatSlice: StateCreator<ChatDeps, [], [], ChatSlice> = (set, 
     },
     deleteMessage: (id) =>
         set((s) => {
-            const msgs = s.messages.filter(m => m.id !== id);
             if (s.activeCampaignId) imageStorage.delete(s.activeCampaignId, id).catch(() => {});
-            debouncedSaveCampaignState(s.activeCampaignId, { context: s.context, messages: msgs, condenser: s.condenser, pinnedExcerpts: s.pinnedExcerpts });
-            return { messages: msgs };
+            // Take back the scene-notebook edits of the deleted turn.
+            const rolled = rollbackNotebook(s.messages, new Set([id]), s.context.notebook ?? []);
+            const msgs = rolled ? rolled.survivors : s.messages.filter(m => m.id !== id);
+            const context = rolled ? { ...s.context, notebook: rolled.notebook } : s.context;
+            debouncedSaveCampaignState(s.activeCampaignId, { context, messages: msgs, condenser: s.condenser, pinnedExcerpts: s.pinnedExcerpts });
+            return rolled ? { messages: msgs, context } : { messages: msgs };
         }),
     deleteMessagesFrom: (id) =>
         set((s) => {
@@ -556,9 +560,12 @@ export const createChatSlice: StateCreator<ChatDeps, [], [], ChatSlice> = (set, 
                     imageStorage.delete(s.activeCampaignId, m.id).catch(() => {});
                 }
             }
-            const msgs = s.messages.slice(0, index);
-            debouncedSaveCampaignState(s.activeCampaignId, { context: s.context, messages: msgs, condenser: s.condenser, pinnedExcerpts: s.pinnedExcerpts });
-            return { messages: msgs };
+            // Rewind/regenerate: put the scene notebook back to before the removed turns.
+            const rolled = rollbackNotebook(s.messages, new Set(removed.map(m => m.id)), s.context.notebook ?? []);
+            const msgs = rolled ? rolled.survivors : s.messages.slice(0, index);
+            const context = rolled ? { ...s.context, notebook: rolled.notebook } : s.context;
+            debouncedSaveCampaignState(s.activeCampaignId, { context, messages: msgs, condenser: s.condenser, pinnedExcerpts: s.pinnedExcerpts });
+            return rolled ? { messages: msgs, context } : { messages: msgs };
         }),
     setStreaming: (v) => set({ isStreaming: v } as Partial<ChatDeps>),
     clearChat: () => set((s) => {

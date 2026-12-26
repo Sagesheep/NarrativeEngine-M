@@ -572,7 +572,7 @@ export function CampaignHub() {
                                 </div>
                             ) : (
                                 <label className="flex items-center justify-center h-20 border border-dashed border-border rounded cursor-pointer hover:border-terminal transition-colors">
-                                    <span className="text-text-dim text-xs">Click or drop image</span>
+                                    <span className="text-text-dim text-xs">Tap to choose an image</span>
                                     <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && handleCoverChange(e.target.files[0])} />
                                 </label>
                             )}

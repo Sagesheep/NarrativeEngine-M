@@ -1,9 +1,8 @@
 import type { NPCEntry, LoreChunk, HexAxis, PersonalityHex, NPCDrives, NPCWants, NPCBehavioralTrigger } from '../../types';
 import { uid } from '../../utils/uid';
-import { TRAIT_NAMES } from '../npc/agencyPools';
+import { canonicalTrait } from '../npc/agencyPools';
 
 const HEX_AXES: readonly HexAxis[] = ['drive', 'diligence', 'boldness', 'warmth', 'empathy', 'composure'];
-const KNOWN_TRAITS = new Set<string>(TRAIT_NAMES);
 const VALID_TIERS = new Set<string>(['recurring', 'oneshot', 'walkon']);
 
 const CATEGORY_PREFIXES = [
@@ -161,8 +160,8 @@ export function parseNPCsFromLore(chunks: LoreChunk[]): NPCEntry[] {
             if (!stripped) return undefined;
             const out: string[] = [];
             for (const item of stripped.split(/[,;]|\s{2,}|\|/)) {
-                const t = item.toLowerCase().trim();
-                if (!t || !KNOWN_TRAITS.has(t)) continue;
+                const t = canonicalTrait(item);
+                if (!t) continue;
                 if (out.includes(t)) continue;
                 out.push(t);
                 if (out.length >= 5) break;

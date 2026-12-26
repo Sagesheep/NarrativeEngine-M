@@ -6,6 +6,7 @@ import {
     toggleHeaderShortcut,
     moveHeaderShortcut,
     contextTabOf,
+    shortcutsThatFit,
 } from '../headerActions';
 import { CONTEXT_TABS } from '../../context-drawer/contextTabs';
 import { migrateSettings } from '../../../store/settingsMigration';
@@ -58,6 +59,22 @@ describe('headerActions', () => {
             expect(moveHeaderShortcut(['dice', 'pin'], 'dice', -1)).toEqual(['dice', 'pin']);
             expect(moveHeaderShortcut(['dice', 'pin'], 'pin', 1)).toEqual(['dice', 'pin']);
             expect(moveHeaderShortcut(['dice', 'pin'], 'loot', 1)).toEqual(['dice', 'pin']);
+        });
+    });
+
+    describe('shortcutsThatFit', () => {
+        it('counts whole buttons with gaps between them', () => {
+            // 4 × 48 + 3 × 4 = 204
+            expect(shortcutsThatFit(204, 48, 4)).toBe(4);
+            expect(shortcutsThatFit(203, 48, 4)).toBe(3);
+            expect(shortcutsThatFit(48, 48, 4)).toBe(1);
+        });
+
+        it('fits none in no space, or before anything is measured', () => {
+            expect(shortcutsThatFit(0, 48, 4)).toBe(0);
+            expect(shortcutsThatFit(47, 48, 4)).toBe(0);
+            expect(shortcutsThatFit(300, 0, 4)).toBe(0);
+            expect(shortcutsThatFit(Number.NaN, 48, 4)).toBe(0);
         });
     });
 });
