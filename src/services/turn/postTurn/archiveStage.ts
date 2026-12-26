@@ -8,7 +8,7 @@ import type { TurnState, TurnCallbacks } from '../turnTypes';
 import { tierAllows, NPC_UPDATE_COOLDOWN } from '../aiTier';
 import { api } from '../../apiClient';
 import { updateExistingNPCs, backfillNPCDrives, populateAgencyFields } from '../../chatEngine';
-import { extractNPCNames, classifyNPCNames, validateNPCCandidates, filterUpdatableNPCs, isAgencyEligible, completeShortWant, drawShortWants } from '../../npc';
+import { extractNPCNames, classifyNPCNames, validateNPCCandidates, filterUpdatableNPCs, isAgencyEligible, completeShortWant, drawShortWants, hasOldTriggers, rewriteOldTriggers } from '../../npc';
 import { backgroundQueue } from '../../infrastructure';
 import { rateImportance } from '../../archive';
 import { analyzeScene } from '../../archive/sceneAnalysis';
@@ -111,6 +111,9 @@ export function queueNPCValidation(state: TurnState, callbacks: TurnCallbacks, e
             callbacks.updateNPC(npc.id, { wants: { ...npc.wants!, short: replenished } });
         }
         if (existingNpcsToUpdate.length > 0 && tierAllows(state.settings.aiTier, 'npcUpdate')) {
+            const oldTriggers = existingNpcsToUpdate.filter(hasOldTriggers);
+            const triggerProvider = oldTriggers.length > 0 ? state.getFreshSummarizerProvider?.() ?? state.getFreshProvider() : undefined;
+            if (triggerProvider) backgroundQueue.push('NPC-Trigger-Rewrite', () => rewriteOldTriggers(triggerProvider, oldTriggers, callbacks.updateNPC, callbacks.getNpc)).catch((e) => console.warn('[TurnPostProcess] NPC trigger rewrite failed:', e));
             const archiveIndex = state.archiveIndex;
             const sceneNow = archiveIndex.length > 0 ? parseInt(archiveIndex[archiveIndex.length - 1].sceneId, 10) || 0 : 0;
             const cooldown = NPC_UPDATE_COOLDOWN[state.settings.aiTier ?? 'pro'];

@@ -7,6 +7,8 @@ import { buildStablePreamble, buildDivergenceBlock, divergenceCapFor, isThinking
 import { assembleWorldBlocks, trimWorldBlocks, type WorldBlock, type NpcStrategy } from './payloadWorldContext';
 import { fitHistory, computeHistoryBudget, buildPinnedMemoriesBlock, pinnedExcerptsTokenCost } from './payloadHistoryFitting';
 import { buildChapterRecapBlock } from './lodRenderer';
+import { tierAllows } from '../turn/aiTier';
+import { getPromptTemplate } from '../prompts/promptRegistry';
 import { formatAskGmNote } from '../askGm/askGm';
 import { buildWebSearchBlock } from '../webSearch/onlineCommand';
 import { buildAbsoluteCommandBlock } from '../turn/absoluteCommand';
@@ -145,6 +147,8 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
         plannerEventTypes,
         npcBudget: budgetMap.npc,
         stanceNpcIds: new Set(relationshipStances.map(s => s.npcId)),
+        // Lite never runs the rewrite, so its old triggers would be held back for good.
+        holdOldTriggers: tierAllows(settings.aiTier, 'npcUpdate'),
         addTrace,
     });
 
@@ -259,7 +263,13 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
     const webSearchTokens = webSearchBlock ? countTokens(webSearchBlock) : 0;
     if (webSearchBlock) addTrace({ source: 'Online Search', classification: 'world_context', tokens: webSearchTokens, reason: 'What the player looked up with !online; outranks campaign lore', included: true, position: 'user', preview: webSearchBlock });
 
-    const nonHistoryTokens = stableTokens + divergenceTokens + pinnedMemoriesTokens + combinedWorldTokens + volatileTokens + sceneNoteReserve + stanceTokens + webSearchTokens;
+    // Rides in the final user message, not the cached prefix: by then the history holds many
+    // replies in the old style, and an instruction above them loses to their example.
+    const proseStyleBlock = `[PROSE STYLE]\n${getPromptTemplate('turn.prose-style')}\n[END PROSE STYLE]`;
+    const proseStyleTokens = countTokens(proseStyleBlock);
+    addTrace({ source: 'Prose Style', classification: 'volatile_state', tokens: proseStyleTokens, reason: 'How the narration should read (editable in Prompts)', included: true, position: 'user', preview: proseStyleBlock });
+
+    const nonHistoryTokens = stableTokens + divergenceTokens + pinnedMemoriesTokens + combinedWorldTokens + volatileTokens + sceneNoteReserve + stanceTokens + webSearchTokens + proseStyleTokens;
 
     // Observability: stable/summary/volatile budget buckets are advisory (only
     // `world`, `npc` and `rules` are enforced). If the enforced + unenforced sections
@@ -351,11 +361,11 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
             ? 'Work through the [WRITER REASONING FRAMEWORK] only where it does not conflict with [USER ABSOLUTE COMMAND]. Where they conflict, discard the framework step and follow the command.'
             : 'Work through the [WRITER REASONING FRAMEWORK] in your reasoning before writing.';
 
-    // Ordering: volatileBlock → stanceBlock → writerCotNudge → directorBriefBlock → askGmBlock → webSearchBlock → userMessage
+    // Ordering: volatileBlock → stanceBlock → proseStyleBlock → writerCotNudge → directorBriefBlock → askGmBlock → webSearchBlock → userMessage
     // → absoluteBlock. The Absolute Command goes last, at maximum recency.
     // Everything upstream of this point is cache-stable.
     const finalUserContent = [
-        volatileBlock, stanceBlock, writerCotNudge, directorBriefBlock, askGmBlock, webSearchBlock, userMessage, absoluteBlock,
+        volatileBlock, stanceBlock, proseStyleBlock, writerCotNudge, directorBriefBlock, askGmBlock, webSearchBlock, userMessage, absoluteBlock,
     ].filter(Boolean).join('\n\n');
 
     if (askGmBlock) addTrace({ source: 'Ask GM Note', classification: 'player_input', tokens: countTokens(askGmBlock), reason: 'Guidance the player passed on from Ask GM', included: true, position: 'user', preview: askGmBlock });

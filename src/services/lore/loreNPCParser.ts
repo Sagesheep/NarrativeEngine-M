@@ -236,6 +236,7 @@ export function parseNPCsFromLore(chunks: LoreChunk[]): NPCEntry[] {
             : undefined;
 
         const personalityHex = getHex('PersonalityHex');
+        const behavioralTriggers = getBehavioralTriggers('BehavioralTriggers');
 
         npcs.push({
             id: uid(),
@@ -264,7 +265,8 @@ export function parseNPCsFromLore(chunks: LoreChunk[]): NPCEntry[] {
             haunt: get('Haunt') || undefined,
             hardBoundaries: getStringList('HardBoundaries'),
             softBoundaries: getStringList('SoftBoundaries'),
-            behavioralTriggers: getBehavioralTriggers('BehavioralTriggers'),
+            behavioralTriggers,
+            ...(behavioralTriggers?.length ? { triggersReviewed: true } : {}),
             drives,
             wants,
         });

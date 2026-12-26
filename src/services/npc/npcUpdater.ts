@@ -45,7 +45,6 @@ export async function updateExistingNPCs(
             const k = npc.signatureKit;
             data += `SignatureKit: gear=[${k.equipment.join(', ') || 'none'}] powers=[${k.abilities.join(', ') || 'none'}]${k.element ? ` element=${k.element}` : ''}\n`;
         }
-        if (npc.behavioralTriggers && npc.behavioralTriggers.length > 0) { data += `Triggers: ${npc.behavioralTriggers.map(t => `"${t.keyword}" → ${t.shift}`).join('; ')}\n`; }
         return data;
     }).join('\n\n');
 
@@ -115,6 +114,8 @@ Corrected: the loadout did not change — send no signatureKit at all.`,
                     delete (changes as Partial<NPCEntry>).drives;
                     delete (changes as Partial<NPCEntry>).affinity;
                     delete (changes as Partial<NPCEntry>).pcRelation;
+                    // Not an allowed key: sent anyway, they were gestures copied from the latest reply.
+                    delete (changes as Partial<NPCEntry>).behavioralTriggers;
 
                     // Appearance — a bare change ("now wears a navy shirt") is added to the
                     // stored paragraph instead of replacing it.
@@ -176,11 +177,6 @@ Corrected: the loadout did not change — send no signatureKit at all.`,
                         };
                     }
 
-                    if (Array.isArray(changes.behavioralTriggers)) {
-                        changes.behavioralTriggers = changes.behavioralTriggers
-                            .filter((t: Record<string, unknown>) => t.keyword && t.shift)
-                            .map((t: Record<string, unknown>) => ({ keyword: String(t.keyword), shift: String(t.shift) }));
-                    }
                     if (Array.isArray(changes.hardBoundaries)) { changes.hardBoundaries = changes.hardBoundaries.map(String).filter(Boolean); }
                     if (Array.isArray(changes.softBoundaries)) { changes.softBoundaries = changes.softBoundaries.map(String).filter(Boolean); }
 

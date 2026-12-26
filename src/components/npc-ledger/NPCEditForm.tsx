@@ -60,17 +60,17 @@ export function NPCEditForm({
     const updateTrigger = (index: number, field: keyof NPCBehavioralTrigger, value: string) => {
         const triggers = [...(form.behavioralTriggers || [])];
         triggers[index] = { ...triggers[index], [field]: value };
-        setForm({ ...form, behavioralTriggers: triggers });
+        setForm({ ...form, behavioralTriggers: triggers, triggersReviewed: true });
     };
 
     const addTrigger = () => {
-        setForm({ ...form, behavioralTriggers: [...(form.behavioralTriggers || []), { keyword: '', shift: '' }] });
+        setForm({ ...form, behavioralTriggers: [...(form.behavioralTriggers || []), { keyword: '', shift: '' }], triggersReviewed: true });
     };
 
     const removeTrigger = (index: number) => {
         const triggers = [...(form.behavioralTriggers || [])];
         triggers.splice(index, 1);
-        setForm({ ...form, behavioralTriggers: triggers });
+        setForm({ ...form, behavioralTriggers: triggers, triggersReviewed: true });
     };
 
     const updateBoundary = (field: 'hardBoundaries' | 'softBoundaries', index: number, value: string) => {
@@ -690,7 +690,7 @@ export function NPCEditForm({
                         )}
                     </div>
                     {(form.behavioralTriggers || []).length === 0 && (
-                        <p className="text-[10px] text-text-dim/40 italic">No triggers defined. These fire when specific keywords appear in player input.</p>
+                        <p className="text-[10px] text-text-dim/40 italic">No triggers defined. Each is sent to the story AI only when its keyword comes up.</p>
                     )}
                     {(form.behavioralTriggers || []).map((trigger, i) => (
                         <div key={i} className="flex gap-2 items-start">
@@ -707,7 +707,7 @@ export function NPCEditForm({
                                 value={trigger.shift}
                                 onChange={e => updateTrigger(i, 'shift', e.target.value)}
                                 disabled={!isEditing}
-                                placeholder="Behavioral shift (physical/verbal)"
+                                placeholder="What they do or decide"
                                 className="flex-[2] bg-surface border border-border rounded px-2 py-1.5 text-[12px] text-text-primary placeholder:text-text-dim/50 disabled:opacity-70 disabled:bg-void focus:outline-none focus:border-purple-400"
                             />
                             {isEditing && (

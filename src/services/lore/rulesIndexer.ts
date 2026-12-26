@@ -1,5 +1,6 @@
 import type { LoreChunk, RuleChunkMeta, LLMProvider } from '../../types';
 import { chunkLoreFile, ragModeToActivation } from './loreChunker';
+import { ruleKeywords } from './rulesRetriever';
 import { embeddingStorage, EMBEDDING_VERSION } from '../storage/embeddingStorage';
 import { enqueueProgressiveWithExistingCheck } from '../embedding/embeddingScheduler';
 import { llmCall } from '../../utils/llmCall';
@@ -70,7 +71,10 @@ function deriveDefaultMeta(chunk: LoreChunk, existingMeta?: RuleChunkMeta): Rule
     const hintTriggers = chunk.triggerKeywords.filter(k =>
         !headerKws.includes(k) && !boldKws.includes(k)
     );
-    const merged = [...new Set([...hintTriggers, ...headerKws, ...boldKws])].slice(0, 15);
+    // Triggers the author wrote are used as they are: title and bold words match by accident.
+    const merged = chunk.authoredKeywords
+        ? chunk.triggerKeywords
+        : [...new Set([...hintTriggers, ...headerKws, ...boldKws])].slice(0, 15);
 
     // ragMode from hint is authoritative; fall back to alwaysInclude/priority heuristic
     let defaultModes: ('vector' | 'keyword' | 'always')[];
@@ -184,6 +188,10 @@ export async function indexRules(
         if (!meta) {
             meta = deriveDefaultMeta(chunk);
             chunkMeta[chunk.id] = meta;
+        } else if (chunk.authoredKeywords && !meta.keywordsUserEdited) {
+            // Saved before authored triggers were final, or the rules file changed since.
+            const { triggers, secondary } = ruleKeywords(chunk, meta);
+            chunkMeta[chunk.id] = { ...meta, triggerKeywords: triggers, secondaryKeywords: secondary };
         }
     }
 
@@ -217,7 +225,7 @@ export async function indexRules(
     if (autoGenerateKeywords && utilityEndpoint?.endpoint) {
         const chunksNeedingLLM = chunks.filter(c => {
             const meta = chunkMeta[c.id];
-            return meta && !meta.keywordsUserEdited && (!meta.triggerKeywords || meta.triggerKeywords.length < 3);
+            return meta && !c.authoredKeywords && !meta.keywordsUserEdited && (!meta.triggerKeywords || meta.triggerKeywords.length < 3);
         });
 
         onProgress?.({ phase: 'keyword-extraction', current: 0, total: chunksNeedingLLM.length });

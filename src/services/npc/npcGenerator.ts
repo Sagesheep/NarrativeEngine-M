@@ -17,6 +17,7 @@ import { KNOWN_TRAITS, offeredTraitNames, defaultLongWant, validatePersonalityHe
 import { llmParseJson, checkNameCollision, buildDefaultFieldTags } from './npcShared';
 import { embedAndStoreNPC } from './npcEmbedding';
 import { sanitizeSignatureKit } from './signatureKit';
+import { parseTriggers, TRIGGER_RULES } from './npcTriggers';
 import {
     ANCHOR_BEFORE_INPUT, INPUT_DELIMITER, JSON_ONLY_FOOTER,
     TTRPG_PERSONA_GM_ASSISTANT, joinPromptSections,
@@ -113,6 +114,7 @@ function buildRenderPrompt(opts: RenderPromptOpts): string {
   "signatureKit": {"equipment": ["String"], "abilities": ["String"], "element": "String"}
 }
 IMPORTANT: Do NOT emit a "personalityHex" field, numeric axis values, or a "traits" array. The engine has already rolled the personality hexagon and chosen the traits; you only render flavour. Numeric personality output will be discarded.`,
+        TRIGGER_RULES,
         `SIGNATURE KIT RULES:
 - "signatureKit" is this NPC's durable loadout — the gear and powers that should stay consistent whenever they appear. It is NOT a full inventory.
 - Only give equipment/abilities this character is actually established or strongly implied to have in the context — do not invent a full arsenal. Stay inside this world's genre and tech level. A mundane character may have an empty kit (omit "signatureKit" or send empty arrays).
@@ -214,9 +216,8 @@ export async function generateNPCProfile(
                     sessionWant: ((finalParsed.drives as Record<string, string>).sessionWant) || '',
                     sceneWant: ((finalParsed.drives as Record<string, string>).sceneWant) || '',
                 } : undefined,
-                behavioralTriggers: Array.isArray(finalParsed.behavioralTriggers)
-                    ? finalParsed.behavioralTriggers.filter((t: Record<string, unknown>) => t.keyword && t.shift).map((t: Record<string, unknown>) => ({ keyword: String(t.keyword), shift: String(t.shift) }))
-                    : undefined,
+                behavioralTriggers: parseTriggers(finalParsed.behavioralTriggers),
+                triggersReviewed: true,
                 hardBoundaries: Array.isArray(finalParsed.hardBoundaries) ? finalParsed.hardBoundaries.map(String).filter(Boolean) : undefined,
                 softBoundaries: Array.isArray(finalParsed.softBoundaries) ? finalParsed.softBoundaries.map(String).filter(Boolean) : undefined,
                 tier: validTiers.has(rawTier) ? rawTier as NPCEntry['tier'] : 'oneshot',

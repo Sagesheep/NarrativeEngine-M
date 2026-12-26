@@ -1,5 +1,18 @@
 import type { LoreChunk, ChatMessage, RuleChunkMeta } from '../../types';
 import { computeIdf, fuseRRF } from '../retrieval/lexicalFusion';
+import { stripDiceOutcomes } from '../../utils/engineTags';
+
+/** Triggers written in the rules file are final; saved ones win only when the player edited them.
+ *  (Older saves hold the authored triggers mixed with words from the title and bold text.) */
+export function ruleKeywords(chunk: LoreChunk, meta: RuleChunkMeta | undefined): { triggers: string[]; secondary: string[] } {
+    if (chunk.authoredKeywords && !meta?.keywordsUserEdited) {
+        return { triggers: chunk.triggerKeywords, secondary: chunk.secondaryKeywords ?? [] };
+    }
+    return {
+        triggers: meta?.triggerKeywords ?? chunk.triggerKeywords ?? [],
+        secondary: meta?.secondaryKeywords ?? chunk.secondaryKeywords ?? [],
+    };
+}
 
 export function retrieveRelevantRules(
     chunks: LoreChunk[],
@@ -32,15 +45,14 @@ export function retrieveRelevantRules(
     const getScanText = (depth: number) => {
         if (!textByDepth.has(depth)) {
             const slice = history.length > depth ? history.slice(-depth) : history;
-            const text = slice.map(m => (m.content || '').toLowerCase()).join(' ')
-                + ' ' + userMessage.toLowerCase();
+            const text = stripDiceOutcomes([...slice.map(m => m.content || ''), userMessage].join(' ')).toLowerCase();
             textByDepth.set(depth, text);
         }
         return textByDepth.get(depth)!;
     };
 
     // ─── IDF computation over corpus ───
-    const idf = computeIdf(chunks.map(c => (meta[c.id]?.triggerKeywords ?? c.triggerKeywords ?? [])));
+    const idf = computeIdf(chunks.map(c => ruleKeywords(c, meta[c.id]).triggers));
 
     const chunkById = new Map(chunks.map(c => [c.id, c]));
     const semanticSet = new Set(semanticRuleIds || []);
@@ -60,7 +72,7 @@ export function retrieveRelevantRules(
 
         const depth = chunk.scanDepth || defaultDepth;
         const scanText = getScanText(depth);
-        const keywords = cm?.triggerKeywords ?? chunk.triggerKeywords ?? [];
+        const { triggers: keywords, secondary: secondaryKws } = ruleKeywords(chunk, cm);
 
         let idfScore = 0;
         for (const kw of keywords) {
@@ -73,7 +85,6 @@ export function retrieveRelevantRules(
         }
 
         if (isKeywordMode && idfScore > 0) {
-            const secondaryKws = cm?.secondaryKeywords ?? chunk.secondaryKeywords ?? [];
             if (secondaryKws.length > 0) {
                 const secondaryMatch = secondaryKws.some(kw => {
                     const lower = kw.toLowerCase();

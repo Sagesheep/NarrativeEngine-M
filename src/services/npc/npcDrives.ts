@@ -6,6 +6,7 @@
 import type { LLMProvider, NPCEntry, PersonalityHex } from '../../types';
 import { validatePersonalityHex, defaultLongWant, HEX_AXIS_LEGEND } from './npcValidator';
 import { llmParseJson } from './npcShared';
+import { parseTriggers, TRIGGER_RULES } from './npcTriggers';
 import {
     ANCHOR_BEFORE_INPUT, INPUT_DELIMITER, JSON_ONLY_FOOTER,
     TTRPG_PERSONA_GM_ASSISTANT, TTRPG_PERSONA_STATE_ANALYZER,
@@ -73,11 +74,11 @@ export async function backfillNPCDrives(
   "coreWant": "String — one sentence: a deep character truth this NPC carries (NOT a goal).",
   "sessionWant": "String — one sentence: what this NPC is working toward in the current arc.",
   "sceneWant": "String — one sentence: what this NPC wants from the most recent scene.",
-  "behavioralTriggers": [{"keyword": "String", "shift": "String — PHYSICAL/VERBAL behavioral shift (NOT emotion)."}],
+  "behavioralTriggers": [{"keyword": "String", "shift": "String"}],
   "hardBoundaries": ["String — something this NPC will never do"],
   "softBoundaries": ["String — something this NPC dislikes but may tolerate"]
 }`,
-            DRIVES_UPDATE_RULES, JSON_ONLY_FOOTER, ANCHOR_BEFORE_INPUT, INPUT_DELIMITER,
+            DRIVES_UPDATE_RULES, TRIGGER_RULES, JSON_ONLY_FOOTER, ANCHOR_BEFORE_INPUT, INPUT_DELIMITER,
             `[NPC PROFILE]\n${npcSummary}\n[END PROFILE]`,
             `[RECENT GAME CONTEXT]\n${recentContext}\n[END CONTEXT]`,
         );
@@ -90,9 +91,8 @@ export async function backfillNPCDrives(
                         sessionWant: (parsed.sessionWant as string) || `${npc.name} is looking for opportunity`,
                         sceneWant: (parsed.sceneWant as string) || `${npc.name} is observing the situation`,
                     },
-                    behavioralTriggers: Array.isArray(parsed.behavioralTriggers)
-                        ? parsed.behavioralTriggers.filter((t: Record<string, unknown>) => t.keyword && t.shift).map((t: Record<string, unknown>) => ({ keyword: String(t.keyword), shift: String(t.shift) }))
-                        : [],
+                    // Triggers they already have (a lore file, the player) are not replaced.
+                    ...(npc.behavioralTriggers?.length ? {} : { behavioralTriggers: parseTriggers(parsed.behavioralTriggers), triggersReviewed: true }),
                     hardBoundaries: Array.isArray(parsed.hardBoundaries) ? parsed.hardBoundaries.map(String).filter(Boolean) : [],
                     softBoundaries: Array.isArray(parsed.softBoundaries) ? parsed.softBoundaries.map(String).filter(Boolean) : [],
                 };

@@ -5,6 +5,8 @@ import { relationBand, describeHex } from '../npc/agencyBands';
 import { isKnownToAnyOnStage, parseKnownByToken } from '../campaign-state/knowledgeScope';
 import { isFactActive, isAlwaysOn, recentWindowStart } from '../campaign-state/divergenceRegister';
 import { renderSignatureKit } from '../npc/signatureKit';
+import { hasOldTriggers, triggerFires } from '../npc/npcTriggers';
+import { storyWordsOnly } from '../../utils/engineTags';
 import { minifyLoreChunk, minifyNPC } from './contextMinifier';
 import type { NpcDetailLevel } from './contextRecommender';
 import { clipLine, npcFieldLimits, npcFieldScale, scaleNpcFields, NPC_FIELD_FLOORS, type NpcFieldLimits } from '../npc/npcFieldLimits';
@@ -174,8 +176,10 @@ function buildCoreDirective(npc: NPCEntry, includeKit: boolean = true, limits: N
 export type NpcDetail = {
     level: NpcDetailLevel;
     present: boolean;
-    /** Lower-cased recent conversation + input, for brief-tier trigger matching. */
+    /** The latest exchange + this input: a trigger is sent only when its keyword is in here. */
     triggerScan: string;
+    /** Leave out triggers that still wait for their rewrite (npcTriggers.ts). */
+    holdOldTriggers?: boolean;
 };
 
 const FULL_DETAIL: NpcDetail = { level: 'full', present: true, triggerScan: '' };
@@ -235,11 +239,10 @@ function buildExtendedDirective(
         parts.push(`RESENTS: ${npc.softBoundaries.map(b => clipLine(b, limits.boundary)).join('; ')}`);
     }
 
-    if (npc.behavioralTriggers?.length && fieldTagMatches('behavioralTriggers', npc.fieldTags, plannerTags)) {
+    if (npc.behavioralTriggers?.length && !(detail.holdOldTriggers && hasOldTriggers(npc)) && fieldTagMatches('behavioralTriggers', npc.fieldTags, plannerTags)) {
         for (const t of npc.behavioralTriggers) {
-            // Brief: only literal keyword hits. Reactions that matter without the
-            // exact word are the recommender's cue to mark the NPC full instead.
-            if (!full && !(t.keyword && detail.triggerScan.includes(t.keyword.toLowerCase().trim()))) continue;
+            // At every detail level: a reaction nothing set off reads as an instruction to perform it.
+            if (!triggerFires(t.keyword, detail.triggerScan)) continue;
             parts.push(`Possible reaction ON "${t.keyword}": ${clipLine(t.shift, limits.trigger)}`);
         }
     }
@@ -399,6 +402,8 @@ export function assembleWorldBlocks(opts: {
     npcBudget?: number;
     /** NPCs whose stance is sent separately this turn. */
     stanceNpcIds?: ReadonlySet<string>;
+    /** Leave out triggers that still wait for their rewrite. */
+    holdOldTriggers?: boolean;
     addTrace: (t: PayloadTrace) => void;
 }): WorldBlock[] {
     const {
@@ -420,6 +425,7 @@ export function assembleWorldBlocks(opts: {
         plannerEventTypes,
         npcBudget,
         stanceNpcIds,
+        holdOldTriggers,
         addTrace,
     } = opts;
 
@@ -549,6 +555,7 @@ export function assembleWorldBlocks(opts: {
 
     if (context.notebookActive && context.notebook && context.notebook.length > 0) {
         const notebookText = '[SCENE NOTEBOOK]\n' +
+            'Facts to stay consistent with. They hold without being mentioned; bring one up only when it matters to what is happening.\n' +
             context.notebook.map(n => `- ${n.text}`).join('\n') +
             '\n[END SCENE NOTEBOOK]';
         worldBlocks.push({ source: 'Scene Notebook', content: notebookText, tokens: countTokens(notebookText), reason: 'Active scene state' });
@@ -579,8 +586,7 @@ export function assembleWorldBlocks(opts: {
                 ? new Set(plannerEventTypes)
                 : null;
             const detailLevels = npcStrategy?.detailLevels;
-            // Brief-tier trigger matching looks at the latest exchange + this input only.
-            const triggerScan = (history.slice(-2).map(m => m.content || '').join(' ') + ' ' + userMessage).toLowerCase();
+            const triggerScan = storyWordsOnly([...history.slice(-2).map(m => m.content || ''), userMessage].join('\n'));
             const levelLog: string[] = [];
             const latestInner = new Map<string, { note: string; chapterId: string }>();
             for (const ch of [...(chapters ?? [])].sort((a, b) => Number(a.sceneRange?.[0] ?? 0) - Number(b.sceneRange?.[0] ?? 0))) {
@@ -600,7 +606,7 @@ export function assembleWorldBlocks(opts: {
             for (const npc of activeNPCs) {
                 const offStage = onStageSet.size > 0 && !onStageSet.has(npc.id);
                 const level = resolveNpcDetailLevel(npc.id, detailLevels, !offStage);
-                const detail: NpcDetail = { level, present: !offStage, triggerScan };
+                const detail: NpcDetail = { level, present: !offStage, triggerScan, holdOldTriggers };
                 const full = level === 'full';
                 const limits = full ? fullLimits : NPC_FIELD_FLOORS;
                 levelLog.push(`${npc.name}:${level}${offStage ? '' : '@present'}`);

@@ -946,6 +946,8 @@ export type NPCEntry = {
     drives?: NPCDrives;
     signatureKit?: NPCSignatureKit;
     behavioralTriggers?: NPCBehavioralTrigger[];
+    /** The triggers say what the NPC does, not how they gesture (npcTriggers.ts). Missing on older saves. */
+    triggersReviewed?: boolean;
     hardBoundaries?: string[];
     softBoundaries?: string[];
     previousSnapshot?: { personality: string; voice: string; affinity: number; personalityHex?: PersonalityHex; pcRelation?: number; skillRung?: number };

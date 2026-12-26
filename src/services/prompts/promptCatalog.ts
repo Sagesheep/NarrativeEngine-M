@@ -159,6 +159,17 @@ Use [MANDATORY] only when the last GM turn or the player's intended action contr
 Use it when the last few scenes have gone flat or keep repeating, and nothing already on the table would shake them up as well. Say plainly what the new thing is. It must follow from this world and the people in it, and leave the player a real choice. Do not complicate again while a recent complication of yours is still playing out. Write it as [MOVE: COMPLICATE].`,
     },
     {
+        id: "turn.prose-style",
+        group: "turn",
+        label: "Prose style (story AI)",
+        description: "How the narration should read. Sent to the story AI every turn, whatever the thinking level.",
+        readsReply: false,
+        placeholders: {  },
+        text: `Write in plain, natural language that is easy to read. Prefer short, direct sentences and everyday words. Let people talk like real people: contractions, half-answers, interruptions, small talk. Let dialogue stand on its own.
+Established details stay true without being repeated. Describe a gesture, expression, clothing or surroundings only when it matters to the moment. Do not give everyone present a reaction in turn, and do not explain a feeling the dialogue already shows. Use a comparison rarely. Say what happens, not what does not happen.
+Do not carry over gestures, phrases or sentence patterns from earlier replies, even if they appear often. If the campaign rules ask for a different language or style, follow the campaign rules.`,
+    },
+    {
         id: "turn.writer-reasoning",
         group: "turn",
         label: "Writer reasoning framework (story AI)",

@@ -30,7 +30,7 @@ export const CANON_LOCKED_FIELDS = [
  */
 const LORE_REFRESH_FIELDS = [
     ...CANON_LOCKED_FIELDS, 'aliases', 'appearance', 'storyRelevance', 'personalityHex',
-    'softBoundaries', 'behavioralTriggers',
+    'softBoundaries', 'behavioralTriggers', 'triggersReviewed',
 ] as const satisfies readonly (keyof NPCEntry)[];
 
 export function isCanon(npc: Pick<NPCEntry, 'canon'>): boolean {

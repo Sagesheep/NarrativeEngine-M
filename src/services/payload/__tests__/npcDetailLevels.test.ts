@@ -57,9 +57,22 @@ describe('NPC detail levels in the payload', () => {
         for (const name of ['Mara', 'Tom']) {
             const l = line(block, name);
             expect(l).toContain('GOAL: rule the harbor');
-            expect(l).toContain('ON "gold"');
             expect(l).toContain('KIT: rusted cutlass');
         }
+    });
+
+    it('full detail sends a trigger only when its keyword comes up', () => {
+        const full: NpcStrategy = { mode: 'recommended', recommendedNames: ['Mara'], detailLevels: { a1: 'full' } };
+        expect(line(npcBlock({ strategy: full, onStage: ['a1'] }), 'Mara')).not.toContain('ON "');
+        const l = line(npcBlock({ strategy: full, onStage: ['a1'], userMessage: 'I offer Mara gold.' }), 'Mara');
+        expect(l).toContain('ON "gold": gets greedy');
+        expect(l).not.toContain('ON "blood"');
+    });
+
+    it('does not fire a trigger from the dice line, the header or a speaker label', () => {
+        const history = [{ id: '1', role: 'assistant', content: '📅 [Friday] | 👥 [Mara, Gold]\n[**Blood**]: "Hello."' }] as ChatMessage[];
+        const l = line(npcBlock({ onStage: ['a1'], history, userMessage: 'I wait by Mara.\n[DICE OUTCOMES: GOLD=(3 → Failure)]' }), 'Mara');
+        expect(l).not.toContain('ON "');
     });
 
     it.each([true, false])('uses lived experience rather than stale or mechanical cues (canon=%s)', canon => {
@@ -83,6 +96,7 @@ describe('NPC detail levels in the payload', () => {
         const block = npcBlock({
             strategy: { mode: 'recommended', recommendedNames: ['Mara'], detailLevels: { a1: 'full' } },
             onStage: ['a1'],
+            userMessage: 'Mara sees blood on the gold.',
         });
         const l = line(block, 'Mara');
         expect(l).toContain('Inner: INNER-MARA');

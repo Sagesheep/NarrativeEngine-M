@@ -11,6 +11,7 @@
 import type { ChatMessage, LLMProvider, LoreChunk, NPCEntry } from '../../types';
 import { llmParseJson } from './npcShared';
 import { sanitizeSignatureKit } from './signatureKit';
+import { TRIGGER_RULES } from './npcTriggers';
 import { stripCanonLockedFields, findLoreMatch } from './npcCanon';
 import { parseNPCsFromLore } from '../lore/loreNPCParser';
 import { validateTraits, offeredTraitNames, validatePersonalityHex, HEX_AXES, HEX_AXIS_LEGEND } from './npcValidator';
@@ -317,10 +318,11 @@ export function buildRequestedUpdatePrompt(npc: NPCEntry, request: string, evide
 2. Use the EVIDENCE to get details right (names, items, wording). Cite it in "source": "scene 012", "fact" or "recent".
 3. ${evidence.found ? 'If the evidence is silent on the request, or contradicts it, follow the PLAYER REQUEST anyway — the player is correcting the record. Use "source": "request" and say what conflicted in "note".' : 'NO MATCHING EVIDENCE WAS FOUND. The PLAYER REQUEST is the authority: apply it exactly as stated, with "source": "request".'}
 4. Edit in place: keep every unchanged detail of a field exactly as written. Text fields are the FULL new text; list fields (${FIELDS.filter(isList).join(', ')}) are the FULL new list of short items.
-5. Allowed fields: ${FIELDS.join(', ')}. status ∈ Alive|Deceased|Missing|Unknown. condition ∈ healthy|wounded|critical|dead. combatTier ∈ ${COMBAT_TIERS.join('|')}. archetype ∈ ${ARCHETYPES.join('|')}. behavioralTriggers: [{"keyword": "...", "shift": "..."}]. traits: up to 5, ONLY from: ${offeredTraitNames(matureMode).join(', ')}. Never change anything else.
+5. Allowed fields: ${FIELDS.join(', ')}. status ∈ Alive|Deceased|Missing|Unknown. condition ∈ healthy|wounded|critical|dead. combatTier ∈ ${COMBAT_TIERS.join('|')}. archetype ∈ ${ARCHETYPES.join('|')}. behavioralTriggers: [{"keyword": "...", "shift": "..."}], following the TRIGGER RULES. traits: up to 5, ONLY from: ${offeredTraitNames(matureMode).join(', ')}. Never change anything else.
 6. If nothing needs changing, return {"changes": []}.
 
 OUTPUT: {"summary": "one short sentence", "changes": [{"field": "abilities", "value": ["Pluto"], "source": "request", "note": "record said Orpheus"}]}`,
+        TRIGGER_RULES,
         JSON_ONLY_FOOTER, ANCHOR_BEFORE_INPUT, INPUT_DELIMITER,
         `[CURRENT RECORD — ${npc.name}${npc.aliases ? ` (aka ${npc.aliases})` : ''}]\n${recordText(npc)}`,
         `[PLAYER REQUEST]\n${req || '(blank — check the recent chat)'}`,
@@ -407,7 +409,7 @@ export function buildCanonUpdatePrompt(npc: NPCEntry, request: string, lore: Can
 6. Field formats:
    - traits: up to 5, ONLY from: ${offeredTraitNames(matureMode).join(', ')}.
    - personalityHex: {"drive":n,"diligence":n,"boldness":n,"warmth":n,"empathy":n,"composure":n}, each an integer -3..+3, true to the source.
-   - behavioralTriggers: [{"keyword": "word that sets them off", "shift": "how their behaviour changes"}], up to 6, drawn from their canon history.
+   - behavioralTriggers: [{"keyword": "...", "shift": "..."}], up to 6, drawn from their canon history, following the TRIGGER RULES.
    - coreWant = their deepest truth; sessionWant = their current arc goal; sceneWant = what they want right now.
    - exampleOutput: 2-3 lines of their dialogue in their canon voice.
    - status ∈ Alive|Deceased|Missing|Unknown. combatTier ∈ ${COMBAT_TIERS.join('|')}. archetype ∈ ${ARCHETYPES.join('|')}. rungCeiling (their talent cap) ∈ ${RUNG_LABELS.join('|')}.
@@ -416,6 +418,7 @@ export function buildCanonUpdatePrompt(npc: NPCEntry, request: string, lore: Can
 ${HEX_AXIS_LEGEND}
 
 OUTPUT: {"summary": "one short sentence", "changes": [{"field": "abilities", "value": ["Polydeuces"], "source": "lore", "note": "his initial Persona"}, {"field": "personalityHex", "value": {"drive":3,"diligence":2,"boldness":2,"warmth":0,"empathy":1,"composure":0}, "source": "canon"}]}`,
+        TRIGGER_RULES,
         JSON_ONLY_FOOTER, ANCHOR_BEFORE_INPUT, INPUT_DELIMITER,
         `[CURRENT RECORD — ${npc.name}${npc.aliases ? ` (aka ${npc.aliases})` : ''}]\n${recordText(npc, CANON_MATCH_FIELDS)}`,
         `[PLAYER FOCUS]\n${req || '(none — complete the whole record)'}`,
@@ -462,6 +465,7 @@ export function buildAcceptedPatch(npc: NPCEntry, accepted: UpdateProposal[]): P
                     const [keyword, ...rest] = t.split(TRIGGER_SEP);
                     return { keyword: keyword.trim(), shift: rest.join(TRIGGER_SEP).trim() };
                 }).filter(t => t.keyword && t.shift);
+                patch.triggersReviewed = true;
                 break;
             case 'personalityHex': {
                 const hex = parseHexText(text);
