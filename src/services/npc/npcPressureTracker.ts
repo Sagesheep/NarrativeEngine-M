@@ -56,7 +56,7 @@ function triggersKeyword(text: string, triggers: NPCEntry['behavioralTriggers'])
     if (!triggers || triggers.length === 0) return null;
     const lower = text.toLowerCase();
     for (const t of triggers) {
-        if (lower.includes(t.keyword.toLowerCase())) return t.keyword;
+        if (t.keyword && lower.includes(t.keyword.toLowerCase())) return t.keyword;
     }
     return null;
 }

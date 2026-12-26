@@ -241,7 +241,7 @@ export function GlobalSettingsPanel() {
                         </div>
                         <div className="mt-3 pt-3 border-t border-border/60 text-[9px] text-text-dim space-y-1.5">
                             <p><span className="text-text-primary font-bold">Lite</span> — Only the storyteller runs; memory recall, NPC tracking, and bookkeeping are handled by the built-in engine and the free on-device embedder. Past-scene recall still works via semantic similarity, but there is no AI chapter summarization or NPC profiling. Best for tight budgets, local/weak models, and shorter campaigns.</p>
-                            <p><span className="text-text-primary font-bold">Pro</span> — Adds the high-impact context calls (search planner, chapter recall funnel, NPC/lore recommender) and maintains the memory they rely on (chapter summaries + NPC profiles, with throttled NPC updates). Skips polish calls. Balanced cost and quality for long campaigns on a budget.</p>
+                            <p><span className="text-text-primary font-bold">Pro</span> — Adds the high-impact context calls (search planner, chapter recall funnel, NPC/lore/reaction recommender) and maintains the memory they rely on (chapter summaries + NPC profiles, with throttled NPC updates). Skips polish calls. Balanced cost and quality for long campaigns on a budget.</p>
                             <p><span className="text-text-primary font-bold">Max</span> — Everything fires: reranking, query expansion, per-turn importance rating, NPC intro engine, and periodic profile/inventory scans. Highest continuity and fidelity, highest cost. Best for capable models where quality outweighs spend.</p>
                         </div>
                         <DirectorModeControl />

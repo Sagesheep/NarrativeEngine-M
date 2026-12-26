@@ -20,6 +20,7 @@ import { NPCSuggestionsPanel } from './npc-ledger/NPCSuggestionsPanel';
 import { NPCReviewModal, type NPCReviewAction } from './NPCReviewModal';
 import { uid } from '../utils/uid';
 import { sanitizeSignatureKit } from '../services/npc/signatureKit';
+import { parseTriggers } from '../services/npc/npcTriggers';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { getEntriesForNpc } from '../services/campaign-state';
 import { imageStorage } from '../services/storage/imageStorage';
@@ -106,6 +107,8 @@ export function NPCLedgerModal() {
     if (!form.name?.trim()) return;
     // Drop blank kit rows and apply the kit's bounds; an empty kit clears the field.
     const toSave: Partial<NPCEntry> = { ...form, signatureKit: sanitizeSignatureKit(form.signatureKit) };
+    // Half-filled reactions can never be used, so they are dropped too.
+    if (form.behavioralTriggers) toSave.behavioralTriggers = parseTriggers(form.behavioralTriggers);
     if (selectedId) {
       updateNPC(selectedId, toSave);
     } else {

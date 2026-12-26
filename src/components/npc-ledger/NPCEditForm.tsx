@@ -4,6 +4,7 @@ import type { NPCEntry, NPCBehavioralTrigger, NPCSignatureKit, DivergenceCategor
 import { KIT_MAX_ENTRIES, KIT_ENTRY_MAXLEN, KIT_ELEMENT_MAXLEN } from '../../services/npc/signatureKit';
 import { CATEGORY_LABELS } from '../../services/campaign-state';
 import { useAppStore } from '../../store/useAppStore';
+import { tierAllows } from '../../services/turn/aiTier';
 import { RelationshipMemories } from './RelationshipMemories';
 import { NPCPortraitSection } from './NPCPortraitSection';
 import { TRAIT_NAMES, TRAIT_VOCAB } from '../../services/npc/agencyPools';
@@ -32,6 +33,7 @@ export function NPCEditForm({
     const [traitListOpen, setTraitListOpen] = useState(false);
     const [relationTargetId, setRelationTargetId] = useState('');
     const npcLedger = useAppStore(s => s.npcLedger);
+    const aiPicksReactions = useAppStore(s => tierAllows(s.settings.aiTier, 'recommender') && !!s.getActiveUtilityEndpoint?.()?.endpoint);
 
     const traitTierMap = useMemo(() => Object.fromEntries(TRAIT_VOCAB.map(t => [t.text, t.tier])), []);
 
@@ -684,36 +686,65 @@ export function NPCEditForm({
 
                 <div className="bg-void p-4 rounded border border-border space-y-3">
                     <div className="flex items-center justify-between">
-                        <span className="text-text-primary font-bold uppercase tracking-widest text-xs">Behavioral Triggers</span>
+                        <span className="text-text-primary font-bold uppercase tracking-widest text-xs">Reactions</span>
                         {isEditing && (
-                            <button onClick={addTrigger} className="tap-expand text-[9px] text-terminal hover:text-terminal/80 uppercase tracking-wider">+ Add</button>
+                            <button onClick={addTrigger} className="tap-expand text-[10px] text-terminal hover:text-terminal/80 uppercase tracking-wider">+ Add</button>
                         )}
                     </div>
+                    <p className="text-[11px] text-text-dim">
+                        {aiPicksReactions
+                            ? 'Each turn the utility AI picks the reactions that fit the scene: at most two in total, often none. Keywords are used only if that call fails.'
+                            : 'No utility AI call picks reactions on your current settings, so each is used when its backup keyword comes up.'}
+                    </p>
                     {(form.behavioralTriggers || []).length === 0 && (
-                        <p className="text-[10px] text-text-dim/40 italic">No triggers defined. Each is sent to the story AI only when its keyword comes up.</p>
+                        <p className="text-[11px] text-text-dim/60 italic">No reactions yet.</p>
                     )}
                     {(form.behavioralTriggers || []).map((trigger, i) => (
-                        <div key={i} className="flex gap-2 items-start">
-                            <input
-                                type="text"
-                                value={trigger.keyword}
-                                onChange={e => updateTrigger(i, 'keyword', e.target.value)}
-                                disabled={!isEditing}
-                                placeholder="Keyword"
-                                className="flex-1 bg-surface border border-border rounded px-2 py-1.5 text-[12px] text-text-primary placeholder:text-text-dim/50 disabled:opacity-70 disabled:bg-void focus:outline-none focus:border-purple-400"
-                            />
-                            <input
-                                type="text"
-                                value={trigger.shift}
-                                onChange={e => updateTrigger(i, 'shift', e.target.value)}
-                                disabled={!isEditing}
-                                placeholder="What they do or decide"
-                                className="flex-[2] bg-surface border border-border rounded px-2 py-1.5 text-[12px] text-text-primary placeholder:text-text-dim/50 disabled:opacity-70 disabled:bg-void focus:outline-none focus:border-purple-400"
-                            />
-                            {isEditing && (
-                                <button onClick={() => removeTrigger(i)} className="text-danger/60 hover:text-danger p-1 shrink-0">
-                                    <Trash2 size={12} />
-                                </button>
+                        <div key={i} className="border border-border/60 rounded p-3 space-y-2">
+                            <div className="flex items-center justify-between">
+                                <span className="text-[10px] text-text-dim uppercase tracking-wider">Reaction {i + 1}</span>
+                                {isEditing && (
+                                    <button onClick={() => removeTrigger(i)} aria-label={`Remove reaction ${i + 1}`} className="tap-expand text-danger/60 hover:text-danger p-1 shrink-0">
+                                        <Trash2 size={14} />
+                                    </button>
+                                )}
+                            </div>
+                            {(isEditing || trigger.when) && (
+                                <label className="block">
+                                    <span className="block text-purple-400 text-[10px] uppercase tracking-wider mb-1">When</span>
+                                    <textarea
+                                        rows={2}
+                                        value={trigger.when ?? ''}
+                                        onChange={e => updateTrigger(i, 'when', e.target.value)}
+                                        disabled={!isEditing}
+                                        placeholder="when someone questions a decision they made"
+                                        className="w-full bg-surface border border-border rounded px-3 py-2 text-[14px] md:text-sm text-text-primary placeholder:text-text-dim/50 disabled:opacity-70 disabled:bg-void focus:outline-none focus:border-purple-400 resize-none [field-sizing:content]"
+                                    />
+                                </label>
+                            )}
+                            <label className="block">
+                                <span className="block text-purple-400 text-[10px] uppercase tracking-wider mb-1">What they do or decide</span>
+                                <textarea
+                                    rows={2}
+                                    value={trigger.shift}
+                                    onChange={e => updateTrigger(i, 'shift', e.target.value)}
+                                    disabled={!isEditing}
+                                    placeholder="Defends it, but backs down if shown a real risk"
+                                    className="w-full bg-surface border border-border rounded px-3 py-2 text-[14px] md:text-sm text-text-primary placeholder:text-text-dim/50 disabled:opacity-70 disabled:bg-void focus:outline-none focus:border-purple-400 resize-none [field-sizing:content]"
+                                />
+                            </label>
+                            {(isEditing || trigger.keyword) && (
+                                <label className="block">
+                                    <span className="block text-text-dim text-[10px] uppercase tracking-wider mb-1">{trigger.when || isEditing ? 'Backup keyword' : 'Keyword'}</span>
+                                    <input
+                                        type="text"
+                                        value={trigger.keyword}
+                                        onChange={e => updateTrigger(i, 'keyword', e.target.value)}
+                                        disabled={!isEditing}
+                                        placeholder="authority"
+                                        className="w-full bg-surface border border-border rounded px-3 py-2 text-[14px] md:text-sm text-text-primary placeholder:text-text-dim/50 disabled:opacity-70 disabled:bg-void focus:outline-none focus:border-purple-400"
+                                    />
+                                </label>
                             )}
                         </div>
                     ))}

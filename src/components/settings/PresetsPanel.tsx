@@ -170,7 +170,7 @@ export function PresetsPanel() {
                         </div>
 
                         <div>
-                            <label className="block text-[10px] text-text-dim uppercase tracking-wider mb-1">Utility AI (Context Recommender)</label>
+                            <label className="block text-[10px] text-text-dim uppercase tracking-wider mb-1">Utility AI (picks NPCs, lore and reactions)</label>
                             <select
                                 value={activePreset.utilityAIProviderId || ''}
                                 onChange={(e) => updatePreset(activePreset.id, { utilityAIProviderId: e.target.value })}

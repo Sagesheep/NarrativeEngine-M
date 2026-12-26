@@ -903,7 +903,11 @@ export type Goal = {
 export type RelationGraph = Record<string, number>;
 
 export type NPCBehavioralTrigger = {
+    /** The situation, judged by the context recommender each turn. Missing on older entries. */
+    when?: string;
+    /** Used only when the recommender did not run. May be empty if `when` is set. */
     keyword: string;
+    /** What the character does or decides. */
     shift: string;
 };
 

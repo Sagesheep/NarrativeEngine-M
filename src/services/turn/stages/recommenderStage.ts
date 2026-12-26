@@ -9,6 +9,8 @@ export type RecommenderPicks = {
     /** npcId → full/brief. Undefined when the call did not run or failed, which
      *  keeps every NPC at full detail (pre-detail-level behavior). */
     recommendedNPCDetail: Record<string, NpcDetailLevel> | undefined;
+    /** npcId → picked reactions. Undefined: keywords decide. */
+    pickedReactions?: Record<string, number[]>;
 };
 
 const NO_PICKS: RecommenderPicks = { recommendedNPCNames: undefined, relevantLoreIds: [], recommendedNPCDetail: undefined };
@@ -46,12 +48,13 @@ export async function recommenderStage(params: {
     if (!hasSelectableContent) return NO_PICKS;
 
     try {
-        const result = await recommendContext(utilityEndpoint, npcLedger, loreChunks, messages, finalInput, pinnedChaptersForRecommender, utilityTimeoutMs, state.onStageNpcIds);
+        const result = await recommendContext(utilityEndpoint, npcLedger, loreChunks, messages, finalInput, pinnedChaptersForRecommender, utilityTimeoutMs, state.onStageNpcIds, tierAllows(settings.aiTier, 'npcUpdate'));
         if (!result) return NO_PICKS;
         return {
             recommendedNPCNames: result.relevantNPCNames,
             relevantLoreIds: result.relevantLoreIds,
             recommendedNPCDetail: result.npcDetail ?? {},
+            pickedReactions: result.reactions,
         };
     } catch (err) {
         console.warn('[TurnOrchestrator] UtilityAI recommender failed:', err);

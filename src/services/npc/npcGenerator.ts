@@ -107,7 +107,7 @@ function buildRenderPrompt(opts: RenderPromptOpts): string {
   "voice": "String", "appearance": "String", "personality": "String",
   "exampleOutput": "String",
   "drives": {"coreWant": "String", "sessionWant": "String", "sceneWant": "String"},
-  "behavioralTriggers": [{"keyword": "String", "shift": "String"}],
+  "behavioralTriggers": [{"when": "String", "keyword": "String", "shift": "String"}],
   "hardBoundaries": ["String"], "softBoundaries": ["String"],
   "tier": "String", "combatTier": "String", "archetype": "String",
   "longWant": "String", "region": "String",

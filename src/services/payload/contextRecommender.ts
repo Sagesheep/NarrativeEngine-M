@@ -10,6 +10,7 @@
 
 import type { LLMProvider, NPCEntry, LoreChunk, ChatMessage, ArchiveChapter } from '../../types';
 import { llmCall } from '../../utils/llmCall';
+import { offerReactions, parsePickedReactions, type OfferedReaction } from '../npc/npcTriggers';
 import {
     ANCHOR_BEFORE_INPUT,
     INPUT_DELIMITER,
@@ -25,6 +26,9 @@ export type RecommenderResult = {
     relevantLoreIds: string[];    // Lore chunk IDs the model considers relevant
     /** npcId → detail level, only for NPCs the model gave a valid level. */
     npcDetail: Record<string, NpcDetailLevel>;
+    /** npcId → indexes into behavioralTriggers. Undefined when none were offered or the model
+     *  gave no list: keywords decide then. */
+    reactions?: Record<string, number[]>;
 };
 
 /**
@@ -147,6 +151,14 @@ export function buildConversationExcerpt(messages: ChatMessage[], userMessage: s
     return lines.join('\n\n');
 }
 
+function buildReactionList(offered: OfferedReaction[]): string {
+    const lines = offered.map(({ npc, index }, i) => {
+        const t = npc.behavioralTriggers![index];
+        return `R${i + 1}: ${npc.name} | ${t.when || `when this comes up: ${t.keyword}`} | ${t.shift}`;
+    });
+    return `[POSSIBLE REACTIONS]\n${lines.join('\n')}`;
+}
+
 function buildPinnedChapterContext(chapters: ArchiveChapter[]): string {
     return chapters.map(ch => {
         const parts = [`[${ch.chapterId}] ${ch.title} (Scenes ${ch.sceneRange[0]}–${ch.sceneRange[1]})`];
@@ -171,8 +183,9 @@ const RECOMMENDER_PROMPT_STATIC = joinPromptSections(
    - "brief": merely mentioned, or present but in the background.
    Being [present] alone does NOT require "full".
 6. Refer to NPCs by their roster handle (N1, N2, ...).
-7. Output format: {"npcs": [{"id": "N1", "detail": "full"}, {"id": "N4", "detail": "brief"}], "lore": ["id1", "id2"]}
-If nothing is relevant, return: {"npcs": [], "lore": []}`,
+7. "reactions" are handles from the POSSIBLE REACTIONS list, when there is one. Pick one only if its situation is really happening in the player's latest message or at the end of the latest GM reply, and it would change what that character does next. A shared word or topic is not enough. Skip it if they already reacted that way in the conversation. Most turns need none; never pick more than two.
+8. Output format: {"npcs": [{"id": "N1", "detail": "full"}, {"id": "N4", "detail": "brief"}], "lore": ["id1", "id2"], "reactions": []}
+If nothing is relevant, return: {"npcs": [], "lore": [], "reactions": []}`,
 
     JSON_ONLY_FOOTER,
     ANCHOR_BEFORE_INPUT,
@@ -194,11 +207,13 @@ export async function recommendContext(
     pinnedChapters?: ArchiveChapter[],
     timeoutMs?: number,
     onStageNpcIds?: string[],
+    holdOldTriggers = false,
 ): Promise<RecommenderResult> {
     const startTime = Date.now();
     const { text: npcRoster, handles } = buildNPCRoster(npcLedger, onStageNpcIds);
     const loreIndex = buildLoreIndex(loreChunks);
     const conversation = buildConversationExcerpt(messages, userMessage);
+    const offered = offerReactions(npcLedger, onStageNpcIds ?? [], userMessage, holdOldTriggers);
 
     const pinnedSection = (pinnedChapters && pinnedChapters.length > 0)
         ? `[DM-PINNED CHAPTERS — manually selected as relevant]\n${buildPinnedChapterContext(pinnedChapters)}`
@@ -209,6 +224,7 @@ export async function recommendContext(
         `[NPC ROSTER — ${npcLedger.length} characters]\n${npcRoster}`,
         `[LORE INDEX — ${loreChunks.filter(c => !c.alwaysInclude).length} entries]\n${loreIndex}`,
         pinnedSection,
+        offered.length > 0 ? buildReactionList(offered) : '',
         `[RECENT CONVERSATION]\n${conversation}`,
     );
 
@@ -251,7 +267,17 @@ export async function recommendContext(
         relevantNPCNames: npcs.names,
         relevantLoreIds: Array.isArray(parsed.lore) ? parsed.lore.filter((n: unknown) => typeof n === 'string') : [],
         npcDetail: npcs.detail,
+        reactions: offered.length > 0 ? parsePickedReactions(parsed.reactions, offered) : undefined,
     };
+    // An NPC who reacts has to be in the prompt for the reaction to reach the writer.
+    for (const { npc } of offered) {
+        if (result.reactions?.[npc.id] && !result.relevantNPCNames.includes(npc.name)) result.relevantNPCNames.push(npc.name);
+    }
+    if (offered.length > 0) {
+        const picked = offered.filter(o => result.reactions?.[o.npc.id]?.includes(o.index))
+            .map(o => { const t = o.npc.behavioralTriggers![o.index]; return `${o.npc.name}: ${t.when || t.keyword}`; });
+        console.log(`[NPC] reactions offered=${offered.length} picked=[${result.reactions ? picked.join('; ') : 'no list, using keywords'}]`);
+    }
 
     console.log(`[ContextRecommender] Recommended ${result.relevantNPCNames.length} NPCs, ${result.relevantLoreIds.length} lore entries.`);
     const elapsed = Date.now() - startTime;

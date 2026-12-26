@@ -74,7 +74,7 @@ export async function backfillNPCDrives(
   "coreWant": "String — one sentence: a deep character truth this NPC carries (NOT a goal).",
   "sessionWant": "String — one sentence: what this NPC is working toward in the current arc.",
   "sceneWant": "String — one sentence: what this NPC wants from the most recent scene.",
-  "behavioralTriggers": [{"keyword": "String", "shift": "String"}],
+  "behavioralTriggers": [{"when": "String", "keyword": "String", "shift": "String"}],
   "hardBoundaries": ["String — something this NPC will never do"],
   "softBoundaries": ["String — something this NPC dislikes but may tolerate"]
 }`,

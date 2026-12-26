@@ -112,7 +112,7 @@ export function NPCUpdateRequestModal({ open, npcName, isPC, onPropose, onApply,
                             <p className="text-[10px] text-text-dim/70">
                                 {mode === 'story'
                                     ? "I'll look for it in the story so far. If nothing matches, your words are used as a correction. Nothing is saved until you confirm."
-                                    : "Fills in and corrects the whole record from their lore and the source material, but where this campaign has diverged from canon, the campaign wins: looks, powers, personality and axes, voice, traits, drives, triggers, boundaries, combat tier. Status, goals and wants are only filled where empty; items and condition are never touched. Nothing is saved until you confirm."}
+                                    : "Fills in and corrects the whole record from their lore and the source material, but where this campaign has diverged from canon, the campaign wins: looks, powers, personality and axes, voice, traits, drives, reactions, boundaries, combat tier. Status, goals and wants are only filled where empty; items and condition are never touched. Nothing is saved until you confirm."}
                             </p>
                             <div className="flex items-center gap-1.5">
                                 <span className="text-[10px] text-text-dim uppercase tracking-wider mr-1">Model</span>

@@ -35,7 +35,7 @@ function NPCCard({ name, id, pressure, hasDrives, hasTriggers }: {
 
             {hasTriggers && (
                 <div className="text-[9px] text-text-dim">
-                    <span className="text-purple-400">Has triggers</span>
+                    <span className="text-purple-400">Has reactions</span>
                 </div>
             )}
 

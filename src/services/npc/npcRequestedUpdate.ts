@@ -8,10 +8,10 @@
  * authority (a player correction).
  */
 
-import type { ChatMessage, LLMProvider, LoreChunk, NPCEntry } from '../../types';
+import type { ChatMessage, LLMProvider, LoreChunk, NPCBehavioralTrigger, NPCEntry } from '../../types';
 import { llmParseJson } from './npcShared';
 import { sanitizeSignatureKit } from './signatureKit';
-import { TRIGGER_RULES } from './npcTriggers';
+import { parseTriggers, TRIGGER_RULES } from './npcTriggers';
 import { stripCanonLockedFields, findLoreMatch } from './npcCanon';
 import { parseNPCsFromLore } from '../lore/loreNPCParser';
 import { validateTraits, offeredTraitNames, validatePersonalityHex, HEX_AXES, HEX_AXIS_LEGEND } from './npcValidator';
@@ -135,7 +135,7 @@ export const FIELD_LABELS: Record<UpdatableField, string> = {
     status: 'Status', faction: 'Faction', region: 'Region', haunt: 'Usual haunt',
     personality: 'Personality', voice: 'Voice', disposition: 'Disposition', traits: 'Traits',
     personalityHex: 'Personality axes', exampleOutput: 'Example dialogue',
-    coreWant: 'Core want', sessionWant: 'Arc want', sceneWant: 'Scene want', behavioralTriggers: 'Triggers',
+    coreWant: 'Core want', sessionWant: 'Arc want', sceneWant: 'Scene want', behavioralTriggers: 'Reactions',
     combatTier: 'Combat tier', archetype: 'Archetype', rungCeiling: 'Talent ceiling',
     goals: 'Goals', longWant: 'Long-term want', mediumWants: 'Medium wants', storyRelevance: 'Story relevance',
     hardBoundaries: "Won't do", softBoundaries: 'Resents',
@@ -149,6 +149,14 @@ const COMBAT_TIERS = ['minion', 'grunt', 'elite', 'boss', 'legendary'];
 const ARCHETYPES = ['bulwark', 'assassin', 'caster', 'skirmisher', 'brute'];
 const TEXT_MAX = 1000;
 const TRIGGER_SEP = ' → ';
+/** "when someone doubts her father [father] → insists on the truth"; "[…]" or the "when" may be missing. */
+const showTrigger = (t: NPCBehavioralTrigger): string =>
+    `${t.when ? `${t.when}${t.keyword ? ` [${t.keyword}]` : ' []'}` : t.keyword}${TRIGGER_SEP}${t.shift}`;
+function readTrigger(text: string): NPCBehavioralTrigger {
+    const [cue, ...rest] = text.split(TRIGGER_SEP);
+    const both = /^(.*\S)\s*\[([^\]]*)\]$/.exec(cue.trim());
+    return { ...(both ? { when: both[1] } : {}), keyword: (both ? both[2] : cue).trim(), shift: rest.join(TRIGGER_SEP).trim() };
+}
 /** List fields and how many items each keeps. */
 const LIST_MAX: Partial<Record<UpdatableField, number>> = {
     equipment: 8, abilities: 8, inventory: 20, traits: 5, mediumWants: 5, hardBoundaries: 8, softBoundaries: 8,
@@ -202,7 +210,7 @@ function currentValue(npc: NPCEntry, field: UpdatableField): string | string[] {
         case 'traits': return npc.traits ?? [];
         case 'personalityHex': return showHex(npc.personalityHex);
         case 'coreWant': case 'sessionWant': case 'sceneWant': return npc.drives?.[field] ?? '';
-        case 'behavioralTriggers': return (npc.behavioralTriggers ?? []).map(t => `${t.keyword}${TRIGGER_SEP}${t.shift}`);
+        case 'behavioralTriggers': return (npc.behavioralTriggers ?? []).map(showTrigger);
         case 'combatTier': return npc.combatTier ?? '';
         case 'archetype': return npc.archetype ?? '';
         case 'rungCeiling': return npc.rungCeiling === undefined ? '' : RUNG_LABELS[npc.rungCeiling] ?? '';
@@ -232,8 +240,8 @@ function normalizeValue(field: UpdatableField, raw: unknown, matureMode: boolean
         if (!Array.isArray(raw)) return undefined;
         return raw.map(t => {
             if (t && typeof t === 'object') {
-                const { keyword, shift } = t as Record<string, unknown>;
-                return keyword && shift ? `${String(keyword).trim()}${TRIGGER_SEP}${String(shift).replace(/\s+/g, ' ').trim()}` : '';
+                const [trigger] = parseTriggers([t]);
+                return trigger ? showTrigger(trigger).replace(/\s+/g, ' ') : '';
             }
             return String(t).includes(TRIGGER_SEP) ? String(t).trim() : '';
         }).filter(Boolean).slice(0, LIST_MAX.behavioralTriggers);
@@ -318,7 +326,7 @@ export function buildRequestedUpdatePrompt(npc: NPCEntry, request: string, evide
 2. Use the EVIDENCE to get details right (names, items, wording). Cite it in "source": "scene 012", "fact" or "recent".
 3. ${evidence.found ? 'If the evidence is silent on the request, or contradicts it, follow the PLAYER REQUEST anyway — the player is correcting the record. Use "source": "request" and say what conflicted in "note".' : 'NO MATCHING EVIDENCE WAS FOUND. The PLAYER REQUEST is the authority: apply it exactly as stated, with "source": "request".'}
 4. Edit in place: keep every unchanged detail of a field exactly as written. Text fields are the FULL new text; list fields (${FIELDS.filter(isList).join(', ')}) are the FULL new list of short items.
-5. Allowed fields: ${FIELDS.join(', ')}. status ∈ Alive|Deceased|Missing|Unknown. condition ∈ healthy|wounded|critical|dead. combatTier ∈ ${COMBAT_TIERS.join('|')}. archetype ∈ ${ARCHETYPES.join('|')}. behavioralTriggers: [{"keyword": "...", "shift": "..."}], following the TRIGGER RULES. traits: up to 5, ONLY from: ${offeredTraitNames(matureMode).join(', ')}. Never change anything else.
+5. Allowed fields: ${FIELDS.join(', ')}. status ∈ Alive|Deceased|Missing|Unknown. condition ∈ healthy|wounded|critical|dead. combatTier ∈ ${COMBAT_TIERS.join('|')}. archetype ∈ ${ARCHETYPES.join('|')}. behavioralTriggers: [{"when": "...", "keyword": "...", "shift": "..."}], following the TRIGGER RULES. traits: up to 5, ONLY from: ${offeredTraitNames(matureMode).join(', ')}. Never change anything else.
 6. If nothing needs changing, return {"changes": []}.
 
 OUTPUT: {"summary": "one short sentence", "changes": [{"field": "abilities", "value": ["Pluto"], "source": "request", "note": "record said Orpheus"}]}`,
@@ -409,7 +417,7 @@ export function buildCanonUpdatePrompt(npc: NPCEntry, request: string, lore: Can
 6. Field formats:
    - traits: up to 5, ONLY from: ${offeredTraitNames(matureMode).join(', ')}.
    - personalityHex: {"drive":n,"diligence":n,"boldness":n,"warmth":n,"empathy":n,"composure":n}, each an integer -3..+3, true to the source.
-   - behavioralTriggers: [{"keyword": "...", "shift": "..."}], up to 6, drawn from their canon history, following the TRIGGER RULES.
+   - behavioralTriggers: [{"when": "...", "keyword": "...", "shift": "..."}], up to 6, drawn from their canon history, following the TRIGGER RULES.
    - coreWant = their deepest truth; sessionWant = their current arc goal; sceneWant = what they want right now.
    - exampleOutput: 2-3 lines of their dialogue in their canon voice.
    - status ∈ Alive|Deceased|Missing|Unknown. combatTier ∈ ${COMBAT_TIERS.join('|')}. archetype ∈ ${ARCHETYPES.join('|')}. rungCeiling (their talent cap) ∈ ${RUNG_LABELS.join('|')}.
@@ -461,10 +469,7 @@ export function buildAcceptedPatch(npc: NPCEntry, accepted: UpdateProposal[]): P
             case 'mediumWants': wants.medium = p.value; break;
             case 'coreWant': case 'sessionWant': case 'sceneWant': drives[p.field] = text; break;
             case 'behavioralTriggers':
-                patch.behavioralTriggers = list.map(t => {
-                    const [keyword, ...rest] = t.split(TRIGGER_SEP);
-                    return { keyword: keyword.trim(), shift: rest.join(TRIGGER_SEP).trim() };
-                }).filter(t => t.keyword && t.shift);
+                patch.behavioralTriggers = parseTriggers(list.map(readTrigger));
                 patch.triggersReviewed = true;
                 break;
             case 'personalityHex': {

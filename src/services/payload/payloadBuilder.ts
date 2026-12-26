@@ -37,6 +37,8 @@ export interface BuildPayloadOptions {
     /** Recommender's per-NPC detail level (npcId → full/brief). Undefined = recommender
      *  unavailable → every NPC at full detail. */
     recommendedNPCDetail?: Record<string, NpcDetailLevel>;
+    /** Reactions the recommender picked (npcId → behavioralTriggers indexes). Undefined = by keyword. */
+    pickedReactions?: Record<string, number[]>;
     semanticFactText?: string;
     deepContextSummary?: string;
     divergenceRegister?: DivergenceRegister;
@@ -78,6 +80,7 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
         onStageNpcIds,
         recommendedNPCNames,
         recommendedNPCDetail,
+        pickedReactions,
         semanticFactText,
         deepContextSummary,
         divergenceRegister,
@@ -126,6 +129,7 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
             recommendedNames: recommendedNPCNames,
             semanticallyRecalledNpcIds,
             detailLevels: recommendedNPCDetail,
+            pickedReactions,
           }
         : undefined;
 

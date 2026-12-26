@@ -168,15 +168,17 @@ function buildCoreDirective(npc: NPCEntry, includeKit: boolean = true, limits: N
 /**
  * Per-turn detail level for an NPC's profile (recommender-chosen, engine-defaulted).
  * - full:  everything below.
- * - brief: voice; hard boundaries only if present; behavioral triggers only when
- *          their keyword appears in the recent conversation/input. Longer goals,
+ * - brief: voice; hard boundaries only if present; reactions only when the
+ *          recommender picked them (or, without it, their keyword came up). Longer goals,
  *          soft boundaries, example dialogue, drift and inner state are omitted.
  * The core line (identity, markers, affinity, personality, NOW goal) is always kept.
  */
 export type NpcDetail = {
     level: NpcDetailLevel;
     present: boolean;
-    /** The latest exchange + this input: a trigger is sent only when its keyword is in here. */
+    /** Indexes of the reactions the recommender picked for this NPC. Undefined = by keyword. */
+    pickedReactions?: number[];
+    /** The latest exchange + this input, for matching by keyword. */
     triggerScan: string;
     /** Leave out triggers that still wait for their rewrite (npcTriggers.ts). */
     holdOldTriggers?: boolean;
@@ -239,12 +241,14 @@ function buildExtendedDirective(
         parts.push(`RESENTS: ${npc.softBoundaries.map(b => clipLine(b, limits.boundary)).join('; ')}`);
     }
 
-    if (npc.behavioralTriggers?.length && !(detail.holdOldTriggers && hasOldTriggers(npc)) && fieldTagMatches('behavioralTriggers', npc.fieldTags, plannerTags)) {
-        for (const t of npc.behavioralTriggers) {
-            // At every detail level: a reaction nothing set off reads as an instruction to perform it.
-            if (!triggerFires(t.keyword, detail.triggerScan)) continue;
-            parts.push(`Possible reaction ON "${t.keyword}": ${clipLine(t.shift, limits.trigger)}`);
-        }
+    // At every detail level: a reaction nothing set off reads as an instruction to perform it.
+    const reactions = detail.pickedReactions
+        ? (npc.behavioralTriggers ?? []).filter((_, i) => detail.pickedReactions!.includes(i))
+        : !(detail.holdOldTriggers && hasOldTriggers(npc)) && fieldTagMatches('behavioralTriggers', npc.fieldTags, plannerTags)
+            ? (npc.behavioralTriggers ?? []).filter(t => triggerFires(t.keyword, detail.triggerScan))
+            : [];
+    for (const t of reactions) {
+        parts.push(`Possible reaction ${t.when ? `(${clipLine(t.when, limits.trigger)})` : `ON "${t.keyword}"`}: ${clipLine(t.shift, limits.trigger)}`);
     }
 
     if (npc.voice && fieldTagMatches('voice', npc.fieldTags, plannerTags)) {
@@ -346,6 +350,8 @@ export interface NpcStrategy {
     semanticallyRecalledNpcIds?: string[];
     /** Recommender detail levels (npcId → full/brief); undefined = all full. */
     detailLevels?: Record<string, NpcDetailLevel>;
+    /** Recommender-picked reactions (npcId → indexes); undefined = by keyword. */
+    pickedReactions?: Record<string, number[]>;
 }
 
 /**
@@ -587,6 +593,7 @@ export function assembleWorldBlocks(opts: {
                 : null;
             const detailLevels = npcStrategy?.detailLevels;
             const triggerScan = storyWordsOnly([...history.slice(-2).map(m => m.content || ''), userMessage].join('\n'));
+            const pickedReactions = npcStrategy?.pickedReactions;
             const levelLog: string[] = [];
             const latestInner = new Map<string, { note: string; chapterId: string }>();
             for (const ch of [...(chapters ?? [])].sort((a, b) => Number(a.sceneRange?.[0] ?? 0) - Number(b.sceneRange?.[0] ?? 0))) {
@@ -606,10 +613,10 @@ export function assembleWorldBlocks(opts: {
             for (const npc of activeNPCs) {
                 const offStage = onStageSet.size > 0 && !onStageSet.has(npc.id);
                 const level = resolveNpcDetailLevel(npc.id, detailLevels, !offStage);
-                const detail: NpcDetail = { level, present: !offStage, triggerScan, holdOldTriggers };
+                const detail: NpcDetail = { level, present: !offStage, triggerScan, holdOldTriggers, pickedReactions: pickedReactions && (pickedReactions[npc.id] ?? []) };
                 const full = level === 'full';
                 const limits = full ? fullLimits : NPC_FIELD_FLOORS;
-                levelLog.push(`${npc.name}:${level}${offStage ? '' : '@present'}`);
+                levelLog.push(`${npc.name}:${level}${offStage ? '' : '@present'}${pickedReactions?.[npc.id] ? '+reaction' : ''}`);
 
                 // Core tier — always injected (kit dropped only for brief + absent).
                 // Full detail sends wants.long as GOAL in the extended tier; don't repeat goals.
