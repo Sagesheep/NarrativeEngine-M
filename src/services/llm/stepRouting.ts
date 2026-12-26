@@ -76,6 +76,8 @@ export const AI_STEPS: readonly AiStep[] = [
     { label: 'deep-archive-combine', name: 'Deep search: merge', group: ARCHIVE },
     { label: 'ask-gm', name: 'Ask GM', group: TOOLS },
     { label: 'ask-gm-handoff', name: 'Ask GM note for the story', group: TOOLS, defaultSeconds: 120 },
+    { label: 'web-search-query', name: 'Online search: query', group: TOOLS, defaultSeconds: 45 },
+    { label: 'web-search-digest', name: 'Online search: results', group: TOOLS, defaultSeconds: 45 },
     { label: 'lore-check', name: 'Lore check', group: TOOLS },
     { label: 'lore-rewrite', name: 'Lore rewrite', group: TOOLS },
     { label: 'lore-keywords', name: 'Lore keywords', group: TOOLS },

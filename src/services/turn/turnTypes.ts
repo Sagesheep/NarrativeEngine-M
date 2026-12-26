@@ -13,6 +13,7 @@ import type {
     ArchiveBook,
     TimelineEvent,
     PipelinePhase,
+    WebSearchRecord,
     StreamingStats,
     DivergenceRegister,
     PayloadTrace,
@@ -135,6 +136,8 @@ export type TurnState = {
     absoluteCommand?: string | null;
     // Ask GM: guidance the player approved for this turn only. Never stored on the user message.
     askGmNote?: string | null;
+    // `!online`: what the player looked up for this turn. Outranks campaign lore.
+    webSearch?: WebSearchRecord | null;
     // Arc Creator: an immediate arc's opening hook, riding this turn's input.
     armedArcHook?: ArmedArcHook | null;
 };

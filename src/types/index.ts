@@ -631,6 +631,8 @@ export type ChatMessage = {
     role: 'system' | 'user' | 'assistant' | 'tool';
     content: string;
     displayContent?: string;
+    /** Player messages only: the `!online` search sent with this turn. */
+    webSearch?: WebSearchRecord;
     /** The scene notebook as it was before this GM turn's edits landed. Set only on GM
      *  messages whose turn changed the notebook. Deleting or rewinding the turn
      *  restores it (`rollbackNotebook`), so its notes do not outlive it. */
@@ -677,6 +679,18 @@ export type ChatMessage = {
     // first successful Retry, on new-turn start, and at commit (via the
     // destructure in commitPendingTurn). Not persisted (stripped pre-save).
     retryable?: boolean;
+};
+
+export type WebSearchSource = { title: string; url: string };
+
+/** One `!online` search the player ran (services/webSearch). */
+export type WebSearchRecord = {
+    /** What the player typed. */
+    request: string;
+    /** What was actually searched, as the AI worded it. */
+    query: string;
+    findings: string;
+    sources: WebSearchSource[];
 };
 
 export type SwipeVariant = {

@@ -4,7 +4,9 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { useShallow } from 'zustand/react/shallow';
-import type { PipelinePhase, StreamingStats, LLMProvider } from '../types';
+import type { PipelinePhase, StreamingStats, LLMProvider, WebSearchRecord } from '../types';
+import { parseOnlineCommand, SEARCH_ONLY_MESSAGE } from '../services/webSearch/onlineCommand';
+import { findSearchProvider, runWebSearch } from '../services/webSearch/webSearch';
 import { runTurn, commitPendingTurn, findRetryableMessage } from '../services/turn';
 import { TelemetryStrip } from './TelemetryStrip';
 import { useMessageEditor } from './hooks/useMessageEditor';
@@ -135,9 +137,45 @@ export function ChatArea() {
         if (inputRef.current) inputRef.current.style.height = '40px';
     };
 
-    const handleSend = async (overrideText?: string) => {
-        const textToUse = overrideText || input.trim();
-        if (!textToUse || isStreaming) return;
+    // Runs the turn's `!online` search. Null means the turn must not go ahead: the search
+    // failed (the player is told why) or was stopped.
+    const searchOnline = async (request: string, message: string, signal: AbortSignal): Promise<WebSearchRecord | null> => {
+        const store = useAppStore.getState();
+        const story = store.getActiveStoryEndpoint();
+        const utility = store.getActiveUtilityEndpoint();
+        const searchProvider = findSearchProvider([story, utility], store.settings.providers);
+        if (!searchProvider) {
+            toast.error('Online search needs a NanoGPT provider with an API key. Add one in Settings.');
+            return null;
+        }
+        try {
+            const found = await runWebSearch({
+                request, message, messages: store.messages, searchProvider,
+                aiProvider: utility?.endpoint && utility.modelName ? utility : story,
+                signal, onStatus: setLoadingStatus,
+            });
+            // The player may have stopped, or left this campaign, while it ran.
+            return signal.aborted || useAppStore.getState().activeCampaignId !== activeCampaignId ? null : found;
+        } catch (e) {
+            if (!signal.aborted) toast.error(e instanceof Error ? e.message : 'The web search failed.');
+            return null;
+        } finally {
+            setLoadingStatus(null);
+        }
+    };
+
+    const handleSend = async (overrideText?: string, earlierSearch?: WebSearchRecord) => {
+        const typedText = overrideText || input.trim();
+        if (!typedText || isStreaming) return;
+
+        const online = parseOnlineCommand(typedText);
+        if (online && !online.request) {
+            toast.info('Type what to look up after !online.');
+            if (overrideText) setInput(current => current || overrideText);
+            return;
+        }
+        const textToUse = online ? online.message || SEARCH_ONLY_MESSAGE : typedText;
+        let webSearch = earlierSearch;
 
         // Claim the turn synchronously so taps can't fire duplicate turns and the Stop
         // button appears immediately (not only once runTurn starts streaming).
@@ -145,6 +183,19 @@ export function ChatArea() {
         const turnAbort = (abortControllerRef.current = new AbortController());
 
         if (turnAbort.signal.aborted) { setStreaming(false); return; }
+
+        // Before anything is committed or used up, so a failed search leaves the turn unsent.
+        if (online) {
+            const found = await searchOnline(online.request, online.message, turnAbort.signal);
+            if (!found) {
+                // An edited or regenerated message is already gone from the chat: hand its text back.
+                if (overrideText) setInput(current => current || overrideText);
+                // After Stop, a newer turn may already be running.
+                if (abortControllerRef.current === turnAbort) setStreaming(false);
+                return;
+            }
+            webSearch = found;
+        }
 
         // A failed durable commit must leave the draft and armed actions intact.
         try {
@@ -247,6 +298,7 @@ export function ChatArea() {
             absoluteCommand: useAbsoluteCommand,
             askGmNote: askGmNote?.campaignId === activeCampaignId ? askGmNote.text : null,
             armedArcHook: useArmedArcHook,
+            webSearch,
             divergenceRegister: useAppStore.getState().divergenceRegister,
             onStageNpcIds: useAppStore.getState().onStageNpcIds,
             pinnedExcerpts: useAppStore.getState().pinnedExcerpts,
@@ -299,8 +351,8 @@ export function ChatArea() {
         setTimeline,
         resetCondenser,
         deleteMessagesFrom,
-        onAfterEdit: (text) => handleSend(text),
-        onAfterRegenerate: (text) => handleSend(text),
+        onAfterEdit: (text, webSearch) => handleSend(text, webSearch),
+        onAfterRegenerate: (text, webSearch) => handleSend(text, webSearch),
     });
 
     const {

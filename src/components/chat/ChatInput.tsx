@@ -1,6 +1,7 @@
-import { Send, Square } from 'lucide-react';
+import { Globe, Send, Square } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { hapticLight } from '../../utils/haptics';
+import { parseOnlineCommand } from '../../services/webSearch/onlineCommand';
 
 type ChatInputProps = {
     input: string;
@@ -25,6 +26,8 @@ export function ChatInput({
     const reindexing = useAppStore(s => s.embeddingsReindexing);
     const keyboardVisible = useAppStore(s => s.keyboardVisible);
     const keyboardHeight = useAppStore(s => s.keyboardHeight);
+
+    const online = isStreaming ? null : parseOnlineCommand(input);
 
     const blocking = reindexing.active && reindexing.reason !== 'progressive';
     const showProgress = reindexing.active;
@@ -52,6 +55,16 @@ export function ChatInput({
                     {reindexing.reason === 'progressive'
                         ? `Embedding progress ${reindexing.done}/${reindexing.total}`
                         : `Re-indexing lore… ${reindexing.done}/${reindexing.total}. AI turns paused.`}
+                </div>
+            )}
+            {online && (
+                <div className="flex items-center gap-2 px-3 py-1 text-xs text-terminal bg-terminal/10 border-b border-terminal/20">
+                    <Globe size={13} className="shrink-0" />
+                    <span className="min-w-0 truncate">
+                        {!online.request ? 'Type what to look up after !online'
+                            : online.message ? `Search online: ${online.request}`
+                                : 'Online search. Press Enter to add your action'}
+                    </span>
                 </div>
             )}
             <div className="px-2 sm:px-4 pb-1 pt-1">

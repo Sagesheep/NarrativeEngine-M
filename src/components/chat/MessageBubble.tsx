@@ -5,6 +5,7 @@ import { EngineTraceView } from '../engine-trace/EngineTraceView';
 import { ContentWithChips } from './ContentWithChips';
 import { ToolCallChips } from './ToolCallChips';
 import { PrecontextBox } from './PrecontextBox';
+import { WebSearchBox } from './WebSearchBox';
 import { useAppStore } from '../../store/useAppStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useBackHandler } from '../../hooks/useBackHandler';
@@ -688,6 +689,8 @@ export const MessageBubble = memo(function MessageBubble({
                         </div>
 
                         <ToolCallChips toolCalls={msg.tool_calls} toolResult={toolResult} />
+
+                        {msg.webSearch && <WebSearchBox search={msg.webSearch} />}
 
                         {msg.precontext && (
                             <PrecontextBox summary={msg.precontext.summary} />

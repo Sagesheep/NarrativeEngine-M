@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback } from 'react';
-import type { ChatMessage } from '../../types';
+import type { ChatMessage, WebSearchRecord } from '../../types';
+import { parseOnlineCommand } from '../../services/webSearch/onlineCommand';
 import { useAppStore } from '../../store/useAppStore';
 import { api } from '../../services/apiClient';
 import { toast } from '../Toast';
@@ -17,8 +18,9 @@ interface UseMessageEditorDeps {
     setTimeline: (events: any[]) => void;
     resetCondenser: () => void;
     deleteMessagesFrom: (id: string) => void;
-    onAfterEdit: (text: string) => void;
-    onAfterRegenerate: (text: string) => void;
+    /** `webSearch` is the original turn's search, resent so it is not paid for twice. */
+    onAfterEdit: (text: string, webSearch?: WebSearchRecord) => void;
+    onAfterRegenerate: (text: string, webSearch?: WebSearchRecord) => void;
 }
 
 /** Find the sceneId for a message by scanning forward to the nearest
@@ -264,7 +266,8 @@ export function useMessageEditor(deps: UseMessageEditorDeps) {
             const nextAssistant = idx !== -1
                 ? deps.messages.slice(idx + 1).find(m => m.role === 'assistant')
                 : undefined;
-            const canSoftEdit = !!(nextAssistant?.retryable && getCachedSwipePayload());
+            // A new `!online` line needs a real turn: the cached one can't run a search.
+            const canSoftEdit = !!(nextAssistant?.retryable && getCachedSwipePayload()) && !parseOnlineCommand(newContent);
             if (canSoftEdit) {
                 // Patch the cached payload in place (preserves engine tags).
                 patchCachedUserPrompt(newContent.trim());
@@ -292,7 +295,7 @@ export function useMessageEditor(deps: UseMessageEditorDeps) {
             deps.deleteMessagesFrom(msg.id);
             setEditingMessageId(null);
             Promise.allSettled([restored, rolledBack]).finally(() => setTimeout(() => {
-                deps.onAfterEdit(newContent.trim());
+                deps.onAfterEdit(newContent.trim(), msg.webSearch);
             }, 50));
         } else {
             // Swipe Generation v1: if this is a pending swipe message, the edit
@@ -361,7 +364,7 @@ export function useMessageEditor(deps: UseMessageEditorDeps) {
             const rolledBack = rollbackArchiveFrom(lastUser);
             deps.deleteMessagesFrom(lastUser.id);
             Promise.allSettled([restored, rolledBack]).finally(() => setTimeout(() => {
-                deps.onAfterRegenerate(lastUser.displayContent || lastUser.content);
+                deps.onAfterRegenerate(lastUser.displayContent || lastUser.content, lastUser.webSearch);
             }, 50));
         }
     }, [rollbackArchiveFrom, rewindStateTo]);

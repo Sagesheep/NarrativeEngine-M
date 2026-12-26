@@ -21,6 +21,7 @@ import { buildArcHookDirective } from '../arc/arcCatalog';
 import { applySceneNote, restoreThinkingPrefill } from '../payload/sceneNote';
 import { routeProvider, STORY_STEP } from '../llm/stepRouting';
 import { getApiFormat } from '../../utils/llmApiHelper';
+import { buildWebSearchBlock } from '../webSearch/onlineCommand';
 import type { GatheredContext } from './turnContext';
 
 import type { OpenAIMessage } from '../llm/llmService';
@@ -173,7 +174,8 @@ export async function runTurn(
         role: 'user',
         content: finalInput,
         displayContent: displayInputFinal,
-        timestamp: userTimestamp
+        timestamp: userTimestamp,
+        ...(state.webSearch ? { webSearch: state.webSearch } : {}),
     });
     callbacks.setStreaming(true);
 
@@ -237,7 +239,8 @@ export async function runTurn(
             provider,
             dossierText: watchdogDossier.dossierText,
             lastAssistant: lastAssistantContent(state.messages),
-            userMessage: finalInput,
+            // The Director plans around what the player looked up, too.
+            userMessage: [buildWebSearchBlock(state.webSearch), finalInput].filter(Boolean).join('\n\n'),
             npcLedger: npcs,
             onStageNpcIds: sceneNpcIds,
             storySoFar: buildStorySoFar(state.archiveIndex, context.lastSceneStakes, context.arcDigest),

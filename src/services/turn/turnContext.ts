@@ -133,6 +133,7 @@ export async function gatherContext(
         directorBrief,
         absoluteCommand: directorSignals.absoluteCommand,
         askGmNote: state.askGmNote,
+        webSearch: state.webSearch,
     });
 
     return { relevantLore, relevantRules, archiveRecall: finalArchiveRecall, semanticArchiveHits, semanticFactText, recommendedNPCNames, deepContextSummary, payloadResult };

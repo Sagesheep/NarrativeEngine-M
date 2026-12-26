@@ -1,4 +1,4 @@
-import type { AppSettings, ChatMessage, GameContext, LoreChunk, NPCEntry, ArchiveScene, PayloadTrace, DivergenceRegister, ArchiveChapter, ArchiveBook, ArchiveIndexEntry, PinnedExcerpt, RelationshipStance, SceneEventType } from '../../types';
+import type { AppSettings, ChatMessage, GameContext, LoreChunk, NPCEntry, ArchiveScene, PayloadTrace, DivergenceRegister, ArchiveChapter, ArchiveBook, ArchiveIndexEntry, PinnedExcerpt, RelationshipStance, SceneEventType, WebSearchRecord } from '../../types';
 import { CORE_FLOOR_TRAITS } from '../../types';
 import type { OpenAIMessage } from '../llm/llmService';
 import { countTokens } from '../infrastructure';
@@ -8,6 +8,7 @@ import { assembleWorldBlocks, trimWorldBlocks, type WorldBlock, type NpcStrategy
 import { fitHistory, computeHistoryBudget, buildPinnedMemoriesBlock, pinnedExcerptsTokenCost } from './payloadHistoryFitting';
 import { buildChapterRecapBlock } from './lodRenderer';
 import { formatAskGmNote } from '../askGm/askGm';
+import { buildWebSearchBlock } from '../webSearch/onlineCommand';
 import { buildAbsoluteCommandBlock } from '../turn/absoluteCommand';
 import { sceneNoteText as buildSceneNoteText, sceneNoteTokens, normalizeSceneNoteRole } from './sceneNote';
 import { queryTraits, formatTraitsForContext } from '../campaign-state';
@@ -55,6 +56,8 @@ export interface BuildPayloadOptions {
      *  Placed after the user message; suppresses the Brief. */
     absoluteCommand?: string;
     askGmNote?: string | null;
+    /** The player's `!online` search for this turn; outranks campaign lore. */
+    webSearch?: WebSearchRecord | null;
 }
 
 export { pinnedExcerptsTokenCost };
@@ -87,6 +90,7 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
         directorBrief,
         absoluteCommand,
         askGmNote,
+        webSearch,
     } = opts;
 
     const trace: PayloadTrace[] = [];
@@ -251,7 +255,11 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
     const stanceTokens = stanceBlock ? countTokens(stanceBlock) : 0;
     if (stanceBlock) addTrace({ source: 'NPC Stances', classification: 'world_context', tokens: stanceTokens, reason: 'What NPCs here remember of the player', included: true, position: 'user', preview: stanceBlock });
 
-    const nonHistoryTokens = stableTokens + divergenceTokens + pinnedMemoriesTokens + combinedWorldTokens + volatileTokens + sceneNoteReserve + stanceTokens;
+    const webSearchBlock = buildWebSearchBlock(webSearch);
+    const webSearchTokens = webSearchBlock ? countTokens(webSearchBlock) : 0;
+    if (webSearchBlock) addTrace({ source: 'Online Search', classification: 'world_context', tokens: webSearchTokens, reason: 'What the player looked up with !online; outranks campaign lore', included: true, position: 'user', preview: webSearchBlock });
+
+    const nonHistoryTokens = stableTokens + divergenceTokens + pinnedMemoriesTokens + combinedWorldTokens + volatileTokens + sceneNoteReserve + stanceTokens + webSearchTokens;
 
     // Observability: stable/summary/volatile budget buckets are advisory (only
     // `world`, `npc` and `rules` are enforced). If the enforced + unenforced sections
@@ -343,11 +351,11 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
             ? 'Work through the [WRITER REASONING FRAMEWORK] only where it does not conflict with [USER ABSOLUTE COMMAND]. Where they conflict, discard the framework step and follow the command.'
             : 'Work through the [WRITER REASONING FRAMEWORK] in your reasoning before writing.';
 
-    // Ordering: volatileBlock → stanceBlock → writerCotNudge → directorBriefBlock → askGmBlock → userMessage
+    // Ordering: volatileBlock → stanceBlock → writerCotNudge → directorBriefBlock → askGmBlock → webSearchBlock → userMessage
     // → absoluteBlock. The Absolute Command goes last, at maximum recency.
     // Everything upstream of this point is cache-stable.
     const finalUserContent = [
-        volatileBlock, stanceBlock, writerCotNudge, directorBriefBlock, askGmBlock, userMessage, absoluteBlock,
+        volatileBlock, stanceBlock, writerCotNudge, directorBriefBlock, askGmBlock, webSearchBlock, userMessage, absoluteBlock,
     ].filter(Boolean).join('\n\n');
 
     if (askGmBlock) addTrace({ source: 'Ask GM Note', classification: 'player_input', tokens: countTokens(askGmBlock), reason: 'Guidance the player passed on from Ask GM', included: true, position: 'user', preview: askGmBlock });

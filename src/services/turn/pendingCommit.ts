@@ -1,6 +1,7 @@
 import type { ChatMessage, NPCEntry, SceneStakes, PipelinePhase, StreamingStats } from '../../types';
 import type { TurnCallbacks, TurnState } from './turnTypes';
 import type { OpenAIMessage } from '../llm/llmService';
+import { extractWebSearchBlock } from '../webSearch/onlineCommand';
 import { handlePostTurn } from './turnPostProcess';
 import { classifySceneStakes } from './sceneStakesTag';
 import { tierAllows } from './aiTier';
@@ -148,6 +149,9 @@ export function patchCachedUserPrompt(newPromptText: string): void {
     const original = payload[lastUserIdx].content;
     if (typeof original !== 'string') return;
 
+    // The player's `!online` findings belong to the turn, not to the text being edited.
+    const webSearchBlock = extractWebSearchBlock(original);
+
     // Engine tag patterns — must match the orchestrator's append points.
     const patterns: RegExp[] = [
         /\n\[RESOLVED ROLL — /,
@@ -161,7 +165,7 @@ export function patchCachedUserPrompt(newPromptText: string): void {
         if (m && m.index !== undefined && m.index < splitIdx) splitIdx = m.index;
     }
     const engineSuffix = original.slice(splitIdx);
-    payload[lastUserIdx] = { ...payload[lastUserIdx], content: newPromptText.trim() + engineSuffix };
+    payload[lastUserIdx] = { ...payload[lastUserIdx], content: [webSearchBlock, newPromptText.trim() + engineSuffix].filter(Boolean).join('\n\n') };
 }
 
 // ── Find the latest GM message with a pending commit ───────────────────
