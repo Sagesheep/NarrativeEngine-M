@@ -179,12 +179,12 @@ describe('generateNPCProfile canon check', () => {
     });
 });
 
-describe('PLAY AS line', () => {
+describe('NPC context', () => {
     it('carries the canon marker only for canon NPCs', () => {
         const build = (n: NPCEntry) => JSON.stringify(assembleWorldBlocks({
             context: {} as never, npcLedger: [n], onStageNpcIds: [n.id], userMessage: 'Naruto Uzumaki waves', history: [], addTrace: () => {},
         }));
-        expect(build(npc({ canon: true, personalityHex: hex() }))).toContain('PLAY AS: CANON — stay true to source');
+        expect(build(npc({ canon: true, personalityHex: hex() }))).toContain('CANON — use full source characterization');
         expect(build(npc({ personalityHex: hex() }))).not.toContain('CANON');
     });
 });

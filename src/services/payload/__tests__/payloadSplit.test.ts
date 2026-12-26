@@ -216,7 +216,7 @@ describe('payloadSplit — T1', () => {
             const npcBlock = blocks.find(b => b.source === 'Active NPCs');
             expect(npcBlock).toBeDefined();
             expect(npcBlock!.content).not.toContain('REACTIONS');
-            expect(npcBlock!.content).toContain('Personality:');
+            expect(npcBlock!.content).not.toContain('PLAY AS:');
         });
 
         it('reaction menu is absent for a legacy hex-less NPC', () => {

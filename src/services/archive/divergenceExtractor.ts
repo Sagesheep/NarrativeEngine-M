@@ -55,7 +55,7 @@ function buildCombinedSealPrompt(
     scenes: { sceneId: string; content: string }[],
     chapterTitle: string,
     sceneIds: string[],
-    npcLedger: { id: string; name: string; aliases: string }[],
+    npcLedger: { id: string; name: string; aliases: string; priorInner?: string }[],
     indexEntries?: { sceneId: string; npcsWitnessed?: string[] }[],
     openThreads?: string[],
     existingSubjectTokens?: string[],
@@ -77,7 +77,7 @@ function buildCombinedSealPrompt(
     const sceneContent = truncated.map(s => `--- SCENE ${s.sceneId} ---\n${s.content}`).join('\n\n');
 
     const npcList = npcLedger.map(n =>
-        `- ${n.name} (id: ${n.id}${n.aliases ? ', also known as: ' + n.aliases : ''})`
+        `- ${n.name} (id: ${n.id}${n.aliases ? ', also known as: ' + n.aliases : ''})` + (n.priorInner ? ` [prior inner state: ${n.priorInner}]` : '')
     ).join('\n');
 
     const divergenceSlots = DIVERGENCE_CATEGORIES.filter(c => c !== 'misc').map(c =>
@@ -632,7 +632,7 @@ export async function sealChapterCombined(
     chapterId: string,
     chapterTitle: string,
     sceneIds: string[],
-    npcLedger: { id: string; name: string; aliases: string }[],
+    npcLedger: { id: string; name: string; aliases: string; priorInner?: string }[],
     indexEntries?: { sceneId: string; npcsWitnessed?: string[] }[],
     maxRetries = 2,
     openThreads?: string[],

@@ -132,9 +132,9 @@ async function catchUpChapters(deps: CatchUpDeps, cancel: CatchUpCancel, onProgr
         onProgress({ step: 'chapters', label: `Summarising ${chapter.chapterId} · ${chapter.title}`, done: attempted.size - 1, total });
         try {
             const npcLedger = deps.getNpcLedger();
-            const { openThreads, existingTokens, currentFacts } = buildSealInputs(chapter, chapters, deps.getRegister());
+            const { openThreads, existingTokens, currentFacts, earlierSealed } = buildSealInputs(chapter, chapters, deps.getRegister());
             const result = await runCombinedSeal(deps.campaignId, chapter, deps.provider, npcLedger, deps.getArchiveIndex(),
-                openThreads, existingTokens, currentFacts, sealSceneBudget(deps.sceneBudgetSettings));
+                openThreads, existingTokens, currentFacts, sealSceneBudget(deps.sceneBudgetSettings), earlierSealed);
             await applySealResult(deps.campaignId, chapter, result, {
                 npcLedger, getRegister: deps.getRegister, setRegister: deps.setRegister, setArchiveIndex: deps.setArchiveIndex,
             });

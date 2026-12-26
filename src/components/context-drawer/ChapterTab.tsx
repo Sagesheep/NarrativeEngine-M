@@ -388,8 +388,8 @@ export function ChapterTab() {
             }
 
             const npcLedger = live.npcLedger ?? [];
-            const { openThreads, existingTokens, currentFacts } = buildSealInputs(chapter, live.chapters, live.divergenceRegister);
-            const sealResult = await runCombinedSeal(activeCampaignId, chapter, provider, npcLedger, live.archiveIndex, openThreads, existingTokens, currentFacts, sealSceneBudget(live.settings));
+            const { openThreads, existingTokens, currentFacts, earlierSealed } = buildSealInputs(chapter, live.chapters, live.divergenceRegister);
+            const sealResult = await runCombinedSeal(activeCampaignId, chapter, provider, npcLedger, live.archiveIndex, openThreads, existingTokens, currentFacts, sealSceneBudget(live.settings), earlierSealed);
 
             // Same persistence as the auto-seal: replaces this chapter's old auto facts.
             const { merged, closed } = await applySealResult(activeCampaignId, chapter, sealResult, {

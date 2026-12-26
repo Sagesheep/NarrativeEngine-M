@@ -97,6 +97,7 @@ export function buildSubjectTokenRules(existingTokens: string[] | undefined): st
 export const NPC_INNER_STATE_RULES = `NPC INNER STATE RULES:
 - "npcInnerState" captures an NPC's beliefs, posture, and attitude AFTER this chapter's events — NOT a list of events ("X happened").
 - Write what is true about the NPC's inner world now: what they believe, how they regard other characters, what has shifted in them.
+- Use the exact ledger name. For a changed NPC, replace their prior inner state with a self-contained update. Keep still-relevant earlier learning and unresolved tensions, revise what events overturned, and let passing moods fade. Prior notes are background only, never evidence of new events.
 - 1-2 sentences max per NPC. Aim for texture and specificity, not plot recaps.
 - Include ONLY NPCs whose inner state meaningfully shifted during this chapter. Omit NPCs with no arc movement.
 - Example: "Helena Broadmarsh": "Pale, processing the violation of natural order; trusts Grey absolutely but now fears him."

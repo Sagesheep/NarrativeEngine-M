@@ -54,6 +54,22 @@ describe('runCombinedSeal scene content (AUDIT F3)', () => {
         expect(joined).not.toContain('I draw my sword\n[END'); // not the bare snippet
     });
 
+    it('carries the latest prior learning across quiet chapters for the current cast only', async () => {
+        getIndex.mockResolvedValue([{ sceneId: '005', npcsWitnessed: ['a'] }]);
+        getScenes.mockResolvedValue([{ sceneId: '005', content: 'Tom waits.' }]);
+        const earlier = [
+            { ...chapter, sceneRange: ['003', '004'], npcInnerState: {} },
+            { ...chapter, sceneRange: ['001', '002'], npcInnerState: { Mara: 'Old', Tom: 'Wary', Lee: 'Away' } },
+            { ...chapter, sceneRange: ['002', '002'], npcInnerState: { Mara: 'Asks before helping' } },
+        ] as ArchiveChapter[];
+        const ledger = [{ id: 'a', name: 'Mara' }, { id: 'b', name: 'Tom' }, { id: 'c', name: 'Lee' }];
+        await runCombinedSeal('camp1', { ...chapter, sceneRange: ['005', '005'], sceneIds: ['005'] }, provider, ledger as never, [], [], [], [], undefined, earlier);
+        const cast = sealChapterCombined.mock.calls[0][5];
+        expect(cast[0].priorInner).toBe('Asks before helping');
+        expect(cast[1].priorInner).toBe('Wary');
+        expect(cast[2].priorInner).toBeUndefined();
+    });
+
     it('falls back to the snippet for a scene the store cannot return', async () => {
         getIndex.mockResolvedValue([{ sceneId: '001', userSnippet: 'snippet only' }]);
         getScenes.mockResolvedValue([]); // store returns nothing

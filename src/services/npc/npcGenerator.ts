@@ -91,14 +91,14 @@ or, for a canon character:
 function buildRenderPrompt(opts: RenderPromptOpts): string {
     const { npcName, recentHistory, existingLedger, matureMode, primaryGroup, secondaryGroup, hexBandLine, looksTier, voiceDirective, canon } = opts;
     const systemPrompt = joinPromptSections(
-        `${TTRPG_PERSONA_GM_ASSISTANT} Your job is to RENDER a profile for a new character whose personality skeleton has ALREADY BEEN ROLLED by the engine. You receive the rolled personality (as band-words), the archetype groups, the looks tier, and per-axis voice direction. Express these as vivid world-appropriate prose.`,
+        `${TTRPG_PERSONA_GM_ASSISTANT} Your job is to RENDER a profile for a new character whose personality skeleton has ALREADY BEEN ROLLED by the engine. You receive the rolled personality (as band-words), the archetype groups, the looks tier, and per-axis voice direction. Ground the profile in lived experience. Show how familiarity or circumstances can change what comes naturally. Write ordinary dialogue in their own words without naming traits or assigning a recurring tic.`,
         `ROLLED SKELETON (engine-authored — treat as fixed truth; do NOT contradict):
 - Primary social group: ${primaryGroup}
 - Secondary social group (trajectory): ${secondaryGroup ?? 'none'}
 - Personality (band-words): ${hexBandLine}
 - Looks tier: ${looksTier}`,
         canon ? `CANON CHARACTER: this is a known character from the setting's source material. Render them TRUE TO THE SOURCE: their canonical name, appearance, voice, speech habits, history, affiliations and abilities. The personality band-words above were taken from the source; the looks tier does not apply.` : '',
-        voiceDirective ? `VOICE DIRECTION (axis extremes — the exampleOutput/voice MUST express these):\n${voiceDirective}` : '',
+        voiceDirective ? `VOICE DIRECTION (possible influences under pressure, never required in every line):\n${voiceDirective}` : '',
         `OUTPUT FORMAT — respond with a JSON object matching this structure exactly:
 {
   "name": "String", "aliases": "String", "status": "String", "faction": "String",

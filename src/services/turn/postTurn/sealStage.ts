@@ -18,6 +18,7 @@ export async function runCombinedSeal(
     npcLedger: NPCEntry[], archiveIndex?: ArchiveIndexEntry[], openThreads?: string[], existingSubjectTokens?: string[],
     activeStateFacts: DivergenceEntry[] = [],
     sceneBudget?: number,
+    earlierSealed: ArchiveChapter[] = [],
 ): Promise<CombinedSealResult> {
     const allScenes = await api.archive.getIndex(activeCampaignId);
     const startNum = parseInt(chapter.sceneRange[0], 10);
@@ -29,7 +30,27 @@ export async function runCombinedSeal(
     const contentById = new Map(fullScenes.map(s => [s.sceneId, s.content]));
     const scenesContent = chapterScenes.map(s => ({ sceneId: s.sceneId, content: contentById.get(s.sceneId) ?? s.userSnippet ?? '' }));
     const sceneIds = chapter.sceneIds?.length ? chapter.sceneIds : Array.from({ length: endNum - startNum + 1 }, (_, i) => String(startNum + i).padStart(3, '0'));
-    const npcInfo = npcLedger.map(n => ({ id: n.id, name: n.name, aliases: n.aliases ?? '' }));
+    // Carry the latest changed state across gaps, bounded to this chapter's cast.
+    const prior = new Map<string, string>();
+    for (const c of [...earlierSealed].sort((a, b) => Number(b.sceneRange[0]) - Number(a.sceneRange[0]))) {
+        for (const [name, note] of Object.entries(c.npcInnerState ?? {})) {
+            const key = name.trim().toLowerCase();
+            if (!prior.has(key) && typeof note === 'string' && note.trim()) prior.set(key, note.trim());
+        }
+    }
+    const sceneText = scenesContent.map(s => s.content).join('\n').toLowerCase();
+    const witnesses = new Set(chapterScenes.flatMap(s => s.npcsWitnessed ?? []));
+    let remaining = 3200;
+    const npcInfo = npcLedger.map(n => {
+        const entry = { id: n.id, name: n.name, aliases: n.aliases ?? '' };
+        const note = prior.get(n.name.trim().toLowerCase());
+        if (!note || remaining < 100) return entry;
+        const names = [n.name, ...entry.aliases.split(/[,;|]/)].map(v => v.trim()).filter(Boolean);
+        if (!witnesses.has(n.id) && !names.some(v => witnesses.has(v) || sceneText.includes(v.toLowerCase()))) return entry;
+        const priorInner = note.slice(0, Math.min(400, remaining));
+        remaining -= priorInner.length;
+        return { ...entry, priorInner };
+    });
     const indexEntries = archiveIndex ? archiveIndex.filter(e => { const sn = parseInt(e.sceneId); return sn >= startNum && sn <= endNum; }).map(e => ({ sceneId: e.sceneId, npcsWitnessed: e.npcsWitnessed })) : undefined;
     return sealChapterCombined(provider, scenesContent, chapter.chapterId, chapter.title, sceneIds, npcInfo, indexEntries, 2, openThreads, existingSubjectTokens, activeStateFacts, sceneBudget);
 }
@@ -43,6 +64,7 @@ export function buildSealInputs(chapter: ArchiveChapter, chapters: ArchiveChapte
     const entries = register?.entries ?? [];
     const tokens = Array.from(new Set(entries.map(e => e.subjectToken).filter((t): t is string => typeof t === 'string' && t.length > 0)));
     return {
+        earlierSealed: earlierSealed.filter(c => !c.invalidated),
         openThreads: computeOpenThreads(earlierSealed).map(t => t.text),
         existingTokens: register ? tokens : undefined,
         currentFacts: entries,
@@ -71,7 +93,7 @@ export async function applySealResult(activeCampaignId: string, chapter: Archive
             npcs: sealResult.summary.npcs, majorEvents: sealResult.summary.majorEvents,
             unresolvedThreads: sealResult.summary.unresolvedThreads, tone: sealResult.summary.tone, themes: sealResult.summary.themes,
             invalidated: false,
-            ...(sealResult.summary.npcInnerState && { npcInnerState: sealResult.summary.npcInnerState }),
+            npcInnerState: sealResult.summary.npcInnerState ?? {},
             ...(sealResult.resolvedThreads && sealResult.resolvedThreads.length > 0 && { resolvedThreads: sealResult.resolvedThreads }),
         });
     } else {
@@ -121,11 +143,11 @@ export async function handleSealChapter(state: TurnState, callbacks: TurnCallbac
             const storyProvider = state.getFreshProvider();
             const sealProvider = summarizerProvider ?? storyProvider;
             if (sealProvider && tierAllows(state.settings.aiTier, 'sealChapter')) {
-                const { openThreads, existingTokens, currentFacts } = buildSealInputs(chapter, currentChapters, getRegister());
+                const { openThreads, existingTokens, currentFacts, earlierSealed } = buildSealInputs(chapter, currentChapters, getRegister());
                 const sceneBudget = sealSceneBudget(state.settings);
                 const sealResult = await tryWithFallback('SealChapter',
-                    () => runCombinedSeal(activeCampaignId, chapter, summarizerProvider ?? storyProvider!, state.npcLedger ?? [], state.archiveIndex, openThreads, existingTokens, currentFacts, sceneBudget),
-                    () => runCombinedSeal(activeCampaignId, chapter, storyProvider!, state.npcLedger ?? [], state.archiveIndex, openThreads, existingTokens, currentFacts, sceneBudget));
+                    () => runCombinedSeal(activeCampaignId, chapter, summarizerProvider ?? storyProvider!, state.npcLedger ?? [], state.archiveIndex, openThreads, existingTokens, currentFacts, sceneBudget, earlierSealed),
+                    () => runCombinedSeal(activeCampaignId, chapter, storyProvider!, state.npcLedger ?? [], state.archiveIndex, openThreads, existingTokens, currentFacts, sceneBudget, earlierSealed));
                 const { merged } = await applySealResult(activeCampaignId, chapter, sealResult, {
                     npcLedger: state.npcLedger ?? [],
                     getRegister,

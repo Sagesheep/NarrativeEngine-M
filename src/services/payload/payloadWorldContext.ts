@@ -130,16 +130,13 @@ function fieldTagMatches(
 
 /**
  * Core directive — always injected for every active NPC regardless of scene.
- * Contains the 5-field "GM is never starved" floor: affinity, personality hex
- * (if present, since it's compact word-bands), and the current active goal
- * (wants.short[0] or drives fallback). Voice, boundaries, triggers, example
- * and drift live in the extended tier.
+ * Keep immediate priorities and context. Hex bands are a fallback for otherwise blank original profiles.
  */
 function buildCoreDirective(npc: NPCEntry, includeKit: boolean = true, limits: NpcFieldLimits = NPC_FIELD_FLOORS, hasStance = false): string {
     const parts: string[] = [];
 
     // Canon characters come from the setting's source — the story model knows them.
-    if (npc.canon === true) parts.push('CANON — stay true to source');
+    if (npc.canon === true) parts.push('CANON — use full source characterization at this date, shaped by campaign events');
 
     // An [NPC STANCES] entry says how they stand toward the player far better than one word.
     const affinityLabel = npc.pcRelation !== undefined && !hasStance
@@ -147,8 +144,8 @@ function buildCoreDirective(npc: NPCEntry, includeKit: boolean = true, limits: N
         : undefined;
     if (affinityLabel) parts.push(`[Aff: ${affinityLabel}]`);
 
-    if (npc.personalityHex) {
-        parts.push(`Personality: ${describeHex(npc.personalityHex)}`);
+    if (!npc.canon && !npc.personality && !npc.disposition && npc.personalityHex) {
+        parts.push(`Background tendencies: ${describeHex(npc.personalityHex)}`);
     }
 
     if (npc.wants?.short?.[0]) {
@@ -163,7 +160,7 @@ function buildCoreDirective(npc: NPCEntry, includeKit: boolean = true, limits: N
     const kit = includeKit ? renderSignatureKit(npc.signatureKit) : '';
     if (kit) parts.push(kit);
 
-    return parts.length > 0 ? `PLAY AS: ${parts.join(' | ')}` : '';
+    return parts.length > 0 ? `${parts.join(' | ')}` : '';
 }
 
 /**
@@ -243,14 +240,14 @@ function buildExtendedDirective(
             // Brief: only literal keyword hits. Reactions that matter without the
             // exact word are the recommender's cue to mark the NPC full instead.
             if (!full && !(t.keyword && detail.triggerScan.includes(t.keyword.toLowerCase().trim()))) continue;
-            parts.push(`ON "${t.keyword}": ${clipLine(t.shift, limits.trigger)}`);
+            parts.push(`Possible reaction ON "${t.keyword}": ${clipLine(t.shift, limits.trigger)}`);
         }
     }
 
     if (npc.voice && fieldTagMatches('voice', npc.fieldTags, plannerTags)) {
         parts.push(`Voice: ${clipLine(npc.voice, limits.voice)}`);
     }
-    if (full && npc.exampleOutput && fieldTagMatches('exampleOutput', npc.fieldTags, plannerTags)) {
+    if (full && !npc.canon && npc.exampleOutput && fieldTagMatches('exampleOutput', npc.fieldTags, plannerTags)) {
         parts.push(`Example: ${clipLine(npc.exampleOutput, limits.example)}`);
     }
 
@@ -585,6 +582,15 @@ export function assembleWorldBlocks(opts: {
             // Brief-tier trigger matching looks at the latest exchange + this input only.
             const triggerScan = (history.slice(-2).map(m => m.content || '').join(' ') + ' ' + userMessage).toLowerCase();
             const levelLog: string[] = [];
+            const latestInner = new Map<string, { note: string; chapterId: string }>();
+            for (const ch of [...(chapters ?? [])].sort((a, b) => Number(a.sceneRange?.[0] ?? 0) - Number(b.sceneRange?.[0] ?? 0))) {
+                if (ch.invalidated) continue;
+                for (const [name, note] of Object.entries(ch.npcInnerState ?? {})) {
+                    if (typeof note === 'string' && note.trim()) {
+                        latestInner.set(name.trim().toLowerCase(), { note: note.trim(), chapterId: ch.chapterId });
+                    }
+                }
+            }
             const innerTraces: PayloadTrace[] = [];
 
             const renderNpcs = (fullLimits: NpcFieldLimits): { npcId: string; content: string; tokens: number }[] => {
@@ -602,6 +608,16 @@ export function assembleWorldBlocks(opts: {
                 // Core tier — always injected (kit dropped only for brief + absent).
                 // Full detail sends wants.long as GOAL in the extended tier; don't repeat goals.
                 const coreParts: string[] = [minifyNPC(npc, offStage, full && Boolean(npc.wants?.long), limits)];
+                const inner = latestInner.get(npc.name.trim().toLowerCase());
+                if (inner && (full || !offStage)) {
+                    const note = clipLine(inner.note, Math.min(400, limits.goal * 3));
+                    coreParts.push(`Inner: ${note}`);
+                    innerTraces.push({
+                        source: `NPC Inner State: ${npc.name}`, classification: 'world_context',
+                        tokens: countTokens(note), reason: `From chapter ${inner.chapterId}`,
+                        included: true, position: 'system_dynamic',
+                    });
+                }
                 const coreDirective = buildCoreDirective(npc, full || !offStage, limits, stanceNpcIds?.has(npc.id));
                 if (coreDirective) coreParts.push(coreDirective);
                 const coreLine = coreParts.join(' | ');
@@ -612,24 +628,6 @@ export function assembleWorldBlocks(opts: {
                 if (extDirective) extParts.push(extDirective);
                 const drift = full ? buildDriftAlert(npc) : null;
                 if (drift && fieldTagMatches('drift', npc.fieldTags, plannerTags)) extParts.push(drift);
-                if (full && chapters && chapters.length > 0 && fieldTagMatches('innerState', npc.fieldTags, plannerTags)) {
-                    for (let ci = chapters.length - 1; ci >= 0; ci--) {
-                        const ch = chapters[ci];
-                        if (ch.npcInnerState && ch.npcInnerState[npc.name]) {
-                            const innerNote = ch.npcInnerState[npc.name];
-                            extParts.push(`Inner: ${innerNote}`);
-                            innerTraces.push({
-                                source: `NPC Inner State: ${npc.name}`,
-                                classification: 'world_context',
-                                tokens: countTokens(innerNote),
-                                reason: `From chapter ${ch.chapterId}`,
-                                included: true,
-                                position: 'system_dynamic',
-                            });
-                            break;
-                        }
-                    }
-                }
                 const extLine = extParts.length > 0 ? extParts.join(' | ') : '';
 
                 const fullLine = extLine ? `${coreLine} | ${extLine}` : coreLine;
@@ -658,7 +656,7 @@ export function assembleWorldBlocks(opts: {
                 : '';
 
             const wrapNpcs = (kept: string[]) =>
-                `[ACTIVE NPC CONTEXT]\n${kept.join('\n')}${relationBlock}\n[END NPC CONTEXT]`;
+                `[ACTIVE NPC CONTEXT]\nLet each person respond to what they know, who is here and what they were doing. Inner notes are private history. Let recent experience change old habits. Traits, voice, examples and triggers are tendencies. Let trust, fatigue and the stakes influence whether they show. Avoid announcing traits, repeating tells or copying sample lines. Ordinary talk, distraction and silence are natural.\n${kept.join('\n')}${relationBlock}\n[END NPC CONTEXT]`;
 
             // Spend the NPC budget on longer text, but never so much that a character
             // who fits at the short lengths would be trimmed out of the block.

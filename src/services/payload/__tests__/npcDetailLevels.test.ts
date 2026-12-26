@@ -16,7 +16,7 @@ const richNpc = (id: string, name: string): NPCEntry => ({
 
 const chapters = [{ chapterId: 'ch1', npcInnerState: { Mara: 'INNER-MARA', Tom: 'INNER-TOM' } }] as unknown as ArchiveChapter[];
 
-function npcBlock(opts: { strategy?: NpcStrategy; onStage?: string[]; ledger?: NPCEntry[]; history?: ChatMessage[]; userMessage?: string }): string {
+function npcBlock(opts: { archive?: ArchiveChapter[]; strategy?: NpcStrategy; onStage?: string[]; ledger?: NPCEntry[]; history?: ChatMessage[]; userMessage?: string }): string {
     const ledger = opts.ledger ?? [richNpc('a1', 'Mara'), richNpc('b2', 'Tom')];
     const blocks = assembleWorldBlocks({
         context: {} as GameContext,
@@ -25,7 +25,7 @@ function npcBlock(opts: { strategy?: NpcStrategy; onStage?: string[]; ledger?: N
         npcLedger: ledger,
         npcStrategy: opts.strategy,
         onStageNpcIds: opts.onStage,
-        chapters,
+        chapters: opts.archive ?? chapters,
         addTrace: () => {},
     });
     return blocks.find(b => b.source === 'Active NPCs')?.content ?? '';
@@ -35,7 +35,7 @@ function line(block: string, name: string): string {
     return block.split('\n').find(l => l.startsWith(`[${name.toUpperCase()}`)) ?? '';
 }
 
-const FULL_ONLY = ['GOAL: rule the harbor', 'PURSUING: earn trust', 'RESENTS:', 'Example:', 'SHIFT', 'Inner: INNER'];
+const FULL_ONLY = ['GOAL: rule the harbor', 'PURSUING: earn trust', 'RESENTS:', 'Example:', 'SHIFT'];
 
 describe('resolveNpcDetailLevel', () => {
     it('no recommender result → full', () => {
@@ -62,12 +62,30 @@ describe('NPC detail levels in the payload', () => {
         }
     });
 
+    it.each([true, false])('uses lived experience rather than stale or mechanical cues (canon=%s)', canon => {
+        const npc = { ...richNpc('a1', 'Mara'), canon,
+            personalityHex: { drive: 1, diligence: 1, boldness: 1, warmth: 2, empathy: 2, composure: 3 } };
+        const archive = [
+            ...chapters,
+            { chapterId: 'ch2', npcInnerState: { mara: 'Asks before helping.' } },
+            { chapterId: 'ch3', npcInnerState: {} },
+            { chapterId: 'ch4', invalidated: true, npcInnerState: { Mara: 'Stale' } },
+        ] as ArchiveChapter[];
+        const block = npcBlock({ archive, ledger: [npc], onStage: ['a1'] });
+        expect(block).toContain('Inner: Asks before helping.');
+        expect(block).not.toMatch(/PLAY AS:|Background tendencies:|INNER-MARA|Stale/);
+        expect(block.includes('CANON —')).toBe(canon);
+        expect(block.includes('Example:')).toBe(!canon);
+        expect(block.includes('wary')).toBe(!canon);
+    });
+
     it('full includes every field', () => {
         const block = npcBlock({
             strategy: { mode: 'recommended', recommendedNames: ['Mara'], detailLevels: { a1: 'full' } },
             onStage: ['a1'],
         });
         const l = line(block, 'Mara');
+        expect(l).toContain('Inner: INNER-MARA');
         for (const f of FULL_ONLY) expect(l).toContain(f);
         expect(l).toContain("WON'T: never betray kin");
         expect(l).toContain('ON "blood"');
@@ -86,6 +104,7 @@ describe('NPC detail levels in the payload', () => {
             onStage: ['a1'],
         });
         const l = line(block, 'Mara');
+        expect(l).toContain('Inner: INNER-MARA');
         expect(l).toContain('[MARA] Alive | scarred | wary | legacy-goals');
         expect(l).toContain('NOW: find the key');
         expect(l).toContain('Voice: gravelly drawl');
@@ -103,6 +122,7 @@ describe('NPC detail levels in the payload', () => {
         });
         const l = line(block, 'Tom');
         expect(l).toContain('[KNOWLEDGE FROZEN]');
+        expect(l).not.toContain('Inner:');
         expect(l).toContain('Voice: gravelly drawl');
         expect(l).not.toContain("WON'T:");
         expect(l).not.toContain('KIT:');

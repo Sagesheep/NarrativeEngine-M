@@ -133,10 +133,7 @@ export function minifyLoreChunk(chunk: LoreChunk): string {
  * Before: [ASH HUANG (None)] Alive | Affinity: 50/100 (Neutral) | Asian male... | Goals: ...
  * After:  [ASH_HUANG] Alive | Asian male... | panicked | Goals: ...
  *
- * Sentiment toward the PC and personality reach the LLM as WORD-BANDS via
- * the PLAY AS directive (payloadWorldContext) — never as raw numbers here. `aff:NN` was dropped (redundant with the
- * [Aff: …] band), and the free-text personality is omitted once the personality hexagon exists
- * so the model sees one personality signal, not two.
+ * Use authored prose for original NPCs. Canon identity and sparse hex fallbacks live in the core directive.
  */
 export function minifyNPC(npc: NPCEntry, offStage?: boolean, goalSentElsewhere = false, limits: NpcFieldLimits = NPC_FIELD_FLOORS): string {
     const aliases = npc.aliases ? `(${npc.aliases})` : '';
@@ -147,9 +144,7 @@ export function minifyNPC(npc: NPCEntry, offStage?: boolean, goalSentElsewhere =
     const appearance = clipLine(npc.appearance || '?', limits.appearance);
 
     const personalityRaw = npc.personality || npc.disposition || '';
-    const personality = npc.personalityHex
-        ? ''
-        : clipLine(personalityRaw || '?', limits.personality);
+    const personality = npc.canon ? '' : clipLine(personalityRaw, limits.personality);
 
     // Goals are not sent when the caller already sends wants.long as GOAL (full detail):
     // the free text would repeat it. Brief NPCs get no GOAL line, so they keep goals.
