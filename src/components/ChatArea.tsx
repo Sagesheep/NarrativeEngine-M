@@ -15,6 +15,7 @@ import { readingStyleVars } from './chat/readingPrefs';
 
 import { PinnedMemoriesPanel } from './chat/PinnedMemoriesPanel';
 
+import { TravelBar } from './chat/TravelBar';
 import { ChatInput } from './chat/ChatInput';
 import { appConfirm } from './ConfirmSheet';
 import { hapticLight } from '../utils/haptics';
@@ -169,6 +170,8 @@ export function ChatArea() {
         // Absolute Command: consumed by this send only, like the dice and loot above.
         const useAbsoluteCommand = useAppStore.getState().armedAbsoluteCommand;
         useAppStore.getState().setArmedAbsoluteCommand(null);
+        const askGmNote = useAppStore.getState().armedAskGmNote;
+        useAppStore.getState().setArmedAskGmNote(null);
         const useArmedArcHook = useAppStore.getState().armedArcHook;
         useAppStore.getState().setArmedArcHook(null);
 
@@ -242,6 +245,7 @@ export function ChatArea() {
             armedRoll: useArmedRoll,
             armedLoot: useArmedLoot,
             absoluteCommand: useAbsoluteCommand,
+            askGmNote: askGmNote?.campaignId === activeCampaignId ? askGmNote.text : null,
             armedArcHook: useArmedArcHook,
             divergenceRegister: useAppStore.getState().divergenceRegister,
             onStageNpcIds: useAppStore.getState().onStageNpcIds,
@@ -250,9 +254,9 @@ export function ChatArea() {
             onCheckingNotes: setIsCheckingNotes,
             addMessage,
             updateLastAssistant,
-            updateLastMessage: (patch) => {
-                if (messages.length > 0) updateLastMessage(patch);
-            },
+            // Not gated on the render-time `messages`: that is empty for a campaign's first turn,
+            // which then never got its pending marker and was never archived.
+            updateLastMessage,
             updateContext,
             setArchiveIndex,
             updateNPC,
@@ -562,6 +566,7 @@ export function ChatArea() {
             <TelemetryStrip phase={pipelinePhase} stats={streamingStats} loadingStatus={loadingStatus} />
 
 
+            <TravelBar />
             <ChatInput
                 input={input}
                 isStreaming={isStreaming}

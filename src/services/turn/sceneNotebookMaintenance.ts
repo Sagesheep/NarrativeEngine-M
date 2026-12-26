@@ -83,6 +83,7 @@ export async function requestNotebookActions(input: NotebookRequestInput): Promi
     const raw = await llmCall(input.provider, buildNotebookMaintenancePrompt(input), {
         signal: input.signal,
         maxTokens: 512,
+        trackingLabel: 'scene-notebook',
         temperature: 0.2,
         priority: 'normal',
         // Bookkeeping, not prose: thinking only adds latency (as for the Director Brief).

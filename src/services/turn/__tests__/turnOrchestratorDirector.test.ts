@@ -29,7 +29,8 @@ vi.mock('../directorBrief', () => ({
 }));
 
 // The watchdog dossier mock — returns an empty dossier (no signals for the Director).
-vi.mock('../directorWatchdog', () => ({
+vi.mock('../directorWatchdog', async (importOriginal) => ({
+    ...await importOriginal<typeof import('../directorWatchdog')>(),
     buildWatchdogDossier: vi.fn(() => ({ signals: [], dossierText: '' })),
 }));
 
@@ -271,6 +272,30 @@ describe('runTurn — Director Brief tier gate (WO-A §3.3)', () => {
         finishDirector(null);
         await expect(signals.directorBrief).resolves.toBeUndefined();
         await turn;
+    });
+
+    it('off skips the call; bold is passed on; a quiet brief never reaches the writer', async () => {
+        const { gatherContext } = await import('../turnContext');
+        const off = baseState('pro');
+        off.settings = { ...off.settings, directorMode: 'off' };
+        await runTurn(off, baseCallbacks(), new AbortController());
+        expect(runDirectorBriefMock).not.toHaveBeenCalled();
+
+        const bold = baseState('pro');
+        bold.settings = { ...bold.settings, directorMode: 'bold' };
+        runDirectorBriefMock.mockResolvedValueOnce('WRITER BRIEF\n- [SUGGESTION] Proceed naturally.');
+        await runTurn(bold, baseCallbacks(), new AbortController());
+        expect((runDirectorBriefMock.mock.calls[0][0] as any).bold).toBe(true);
+        const signals = vi.mocked(gatherContext).mock.calls[1][5] as any;
+        await expect(signals.directorBrief).resolves.toBeUndefined();
+    });
+
+    it('stamps the brief on the reply it steered', async () => {
+        const added: any[] = [];
+        const callbacks = { ...baseCallbacks(), addMessage: (m: any) => added.push(m) } as any as TurnCallbacks;
+        runDirectorBriefMock.mockResolvedValueOnce('WRITER BRIEF\n- [MOVE: PRESS] Kai asks again.');
+        await runTurn(baseState('pro'), callbacks, new AbortController());
+        expect(added.find(m => m.role === 'assistant').directorBrief).toContain('[MOVE: PRESS]');
     });
 
     it('an Absolute Command skips the Director, reaches the payload, and stays out of the stored message', async () => {

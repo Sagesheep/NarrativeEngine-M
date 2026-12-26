@@ -446,7 +446,7 @@ export function runTimeskipPath(
                     INPUT_DELIMITER,
                     `OFF-SCREEN DEVELOPMENTS:\n${result.narration}`,
                 );
-                const narrationText = await llmCall(provider, narrationPrompt, { priority: 'low', maxTokens: 300, thinkingEffort: 'off' });
+                const narrationText = await llmCall(provider, narrationPrompt, { priority: 'low', maxTokens: 300, thinkingEffort: 'off', trackingLabel: 'timeskip-narration' });
                 if (narrationText && narrationText.trim()) {
                     callbacks.addMessage({
                         id: uid(),

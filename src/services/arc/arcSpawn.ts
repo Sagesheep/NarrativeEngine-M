@@ -279,7 +279,7 @@ export async function spawnArc(input: SpawnArcInput): Promise<ArcRecord | null> 
 
     let raw: string;
     try {
-        raw = await llmCall(input.provider, prompt, { maxTokens: 2000, thinkingEffort: 'low' });
+        raw = await llmCall(input.provider, prompt, { maxTokens: 2000, thinkingEffort: 'low', trackingLabel: 'arc-spawn' });
     } catch (err) {
         console.warn('[ArcSpawn] LLM call failed:', err);
         return null;

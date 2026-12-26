@@ -14,9 +14,12 @@ import { capturePendingTurnSnapshot, getActiveSnapshotId, prefetchNotebookForPen
 import { turnSnapshotStorage, pickTurnContext } from '../storage/turnSnapshotStorage';
 import { storeAccess } from '../ports/store';
 import { buildWatchdogDossier } from './directorWatchdog';
+import { buildTravelFacts } from '../location/placeBlocks';
 import { runDirectorBrief, lastAssistantContent } from './directorBrief';
+import { buildOpenThreads, buildPastMoves, buildStorySoFar, isQuietBrief, npcIdsNamedIn } from './directorScene';
 import { buildArcHookDirective } from '../arc/arcCatalog';
 import { applySceneNote, restoreThinkingPrefill } from '../payload/sceneNote';
+import { routeProvider, STORY_STEP } from '../llm/stepRouting';
 import { getApiFormat } from '../../utils/llmApiHelper';
 import type { GatheredContext } from './turnContext';
 
@@ -75,6 +78,8 @@ export async function runTurn(
     const { input, displayInput, settings, context, npcLedger, loreChunks, activeCampaignId, provider } = state;
 
     if (!provider) return;
+    // The reply itself may be sent to another slot; helpers that fall back to the story model keep `provider`.
+    const storyProvider = routeProvider(STORY_STEP, provider);
 
     callbacks.setPipelinePhase?.('rolling-dice');
     let finalInput = input;
@@ -209,33 +214,45 @@ export async function runTurn(
     // Under an Absolute Command both are skipped: they exist to steer the GM, which is
     // exactly what the player is overriding (and it saves one blocking LLM call).
     //
-    // Mobile has no `context.playerCharacter` field — the watchdog's
-    // `playerCharacter` slot is left undefined (the one-directional heuristic
-    // falls back to a legacy `isPC` row in the ledger, which is empty
-    // post-migration; the PC is treated as never-named, so any NPC that appears
-    // as the first subject in an assistant message counts as initiating).
+    const pc = npcLedger.find(n => n.isPC);
     const watchdogDossier = absoluteCommand ? null : buildWatchdogDossier({
         messages: state.messages,
         npcLedger,
         onStageNpcIds: state.onStageNpcIds ?? [],
+        playerCharacter: pc ?? null,
     });
 
+    const directorMode = settings.directorMode ?? 'light';
     let directorBrief: Promise<string | undefined> | undefined;
-    if (watchdogDossier && tierAllows(settings.aiTier, 'directorBrief') && settings.directorBriefEnabled !== false) {
+    if (watchdogDossier && tierAllows(settings.aiTier, 'directorBrief') && directorMode !== 'off') {
         callbacks.onDirectorBriefPhase?.('running');
+        // The player character never belongs in the Director's NPC list.
+        const npcs = npcLedger.filter(n => !n.isPC);
+        const onStage = (state.onStageNpcIds ?? []).filter(id => id !== pc?.id);
+        // `input` is the player's own text: engine rolls and injected events name
+        // people who are not in the scene.
+        const sceneNpcIds = [...onStage, ...npcIdsNamedIn(input, npcs, onStage)];
+        const presentNames = npcs.filter(n => sceneNpcIds.includes(n.id)).map(n => n.name);
         directorBrief = runDirectorBrief({
             provider,
             dossierText: watchdogDossier.dossierText,
             lastAssistant: lastAssistantContent(state.messages),
             userMessage: finalInput,
-            npcLedger,
-            onStageNpcIds: state.onStageNpcIds,
+            npcLedger: npcs,
+            onStageNpcIds: sceneNpcIds,
+            storySoFar: buildStorySoFar(state.archiveIndex, context.lastSceneStakes, context.arcDigest),
+            openThreads: buildOpenThreads(state.archiveIndex, state.chapters, presentNames, input),
+            pastMoves: buildPastMoves(state.messages),
+            playerCharacter: pc?.name ?? context.characterProfile?.identity?.name,
+            bold: directorMode === 'bold',
+            worldFacts: buildTravelFacts(context),
             timeline: state.timeline,
             campaignId: activeCampaignId,
             getAuxiliaryProvider: state.getFreshAuxiliaryProvider,
             signal: abortController.signal,
         })
-            .then(brief => brief ?? undefined)
+            // A brief that asks for nothing only costs the writer tokens.
+            .then(brief => (brief && !isQuietBrief(brief) ? brief : undefined))
             .catch(err => {
                 // Defensive: runDirectorBrief catches internally and returns null,
                 // but if a future refactor breaks that contract we must not poison
@@ -253,6 +270,7 @@ export async function runTurn(
 
     callbacks.setPipelinePhase?.('building-prompt');
     const { payloadResult } = gathered;
+    const briefText = await directorBrief;
 
     const payload = payloadResult.messages;
     if (settings.debugMode && callbacks.setLastPayloadTrace && payloadResult.trace) {
@@ -300,7 +318,7 @@ export async function runTurn(
         }
 
         const assistantMsgId = uid();
-        callbacks.addMessage({ id: assistantMsgId, role: 'assistant' as const, content: '', timestamp: Date.now() });
+        callbacks.addMessage({ id: assistantMsgId, role: 'assistant' as const, content: '', timestamp: Date.now(), ...(briefText && toolCallCount === 0 ? { directorBrief: briefText } : {}) });
         callbacks.setStreaming(true);
         callbacks.setPipelinePhase?.('generating');
         callbacks.setStreamingStats?.(null);
@@ -312,8 +330,8 @@ export async function runTurn(
         // The Scene Note is placed at its depth on the outgoing request only, so it never
         // enters currentPayload (tool loop, snapshot, swipes) or the saved chat.
         const requestPayload = applySceneNote(
-            sanitizePayloadForApi(currentPayload, allowTools, provider?.modelName),
-            context, getApiFormat(provider),
+            sanitizePayloadForApi(currentPayload, allowTools, storyProvider.modelName),
+            context, getApiFormat(storyProvider),
         );
 
         const tools = allowTools ? availableTools : undefined;
@@ -323,7 +341,7 @@ export async function runTurn(
 
         callbacks.setLoadingStatus?.(null);
         await sendMessage(
-            provider,
+            storyProvider,
             requestPayload,
             (fullText) => callbacks.updateLastAssistant(restoreThinkingPrefill(fullText, context)),
             async (rawFinalText, toolCall, reasoningContent) => {

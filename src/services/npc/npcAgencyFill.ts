@@ -71,7 +71,7 @@ export async function populateAgencyFields(
         );
         let rows: Array<Record<string, unknown>> = [];
         try {
-            const parsed = await llmParseJson<{ npcs?: Array<Record<string, unknown>> }>(provider, prompt, 'NPC Agency Fill');
+            const parsed = await llmParseJson<{ npcs?: Array<Record<string, unknown>> }>(provider, prompt, 'NPC Agency Fill', 'npc-drives');
             if (Array.isArray(parsed?.npcs)) rows = parsed!.npcs;
         } catch (err) { console.error('[NPC Agency Fill] Batched LLM inference failed:', err); }
 

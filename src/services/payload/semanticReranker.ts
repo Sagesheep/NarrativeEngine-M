@@ -48,7 +48,8 @@ export async function rerankCandidates(
             priority: 'high',
             maxTokens: 500,
             thinkingEffort: 'off',
-            ...(opts?.timeoutMs ? { timeoutMs: opts.timeoutMs, trackingLabel: opts?.trackingLabel ?? 'reranker' } : {}),
+            timeoutMs: opts?.timeoutMs,
+            trackingLabel: opts?.trackingLabel ?? 'reranker',
         });
 
         let cleanContent = raw.replace(/<think>[\s\S]*?<\/think>/gi, '');

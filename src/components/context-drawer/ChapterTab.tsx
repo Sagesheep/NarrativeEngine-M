@@ -15,6 +15,7 @@ import { bookOf, unbookedSealed, BOOK_AUTO_CLOSE_CHAPTERS, KEEP_LOOSE_CHAPTERS }
 import { closeBookThrough, proposeBooksForExisting, buildBooks, regenerateBook, updateBook, removeLastBook } from '../../services/archive/bookService';
 import { BookCard } from './BookCard';
 import { appConfirm } from '../ConfirmSheet';
+import { backfillSceneTags, scenesNeedingAnalysis } from '../../services/archive/sceneBackfill';
 import { planCatchUp, runCatchUp, needsCatchUp, type CatchUpCancel, type CatchUpProgress } from '../../services/turn/campaignCatchUp';
 
 export function ChapterTab() {
@@ -74,6 +75,8 @@ export function ChapterTab() {
     const [bookBusy, setBookBusy] = useState<string | null>(null);
     const [catchUp, setCatchUp] = useState<CatchUpProgress | 'starting' | null>(null);
     const catchUpCancelRef = useRef<CatchUpCancel>({ cancelled: false });
+    const archiveIndex = useAppStore(s => s.archiveIndex);
+    const missingNotes = useMemo(() => scenesNeedingAnalysis(archiveIndex).length, [archiveIndex]);
     const missingSummaries = useMemo(() => chapters.filter(needsCatchUp).length, [chapters]);
 
     const refreshChapters = useCallback(async () => {
@@ -244,6 +247,49 @@ export function ChapterTab() {
             setCatchUp(null);
         }
     }, [activeCampaignId, refreshChapters, setChapters, setBooks]);
+
+    const handleSceneNotes = useCallback(async () => {
+        if (!activeCampaignId) return;
+        const cid = activeCampaignId;
+        const provider = useAppStore.getState().getActiveUtilityEndpoint();
+        if (!provider?.endpoint || !provider?.modelName) {
+            toast.error('Set a Utility AI in your preset first. Scene notes never use the story model.');
+            return;
+        }
+        const index = await api.archive.getIndex(cid);
+        const count = scenesNeedingAnalysis(index).length;
+        if (!await appConfirm({
+            title: 'Write scene notes',
+            body: `Writes a one-line note, tags and open story threads for ${count} older scene${count === 1 ? '' : 's'}, so the GM recalls them better. This makes ${count} call${count === 1 ? '' : 's'} to your Utility AI (${provider.modelName}).\n\nYou can cancel any time; running it again continues where it stopped.`,
+            confirmLabel: 'Write notes',
+        })) return;
+        const cancel = { cancelled: false };
+        catchUpCancelRef.current = cancel;
+        setCatchUp({ step: 'scenes', label: 'Writing scene notes', done: 0, total: count });
+        try {
+            const result = await backfillSceneTags({
+                index,
+                provider,
+                fetchScenes: ids => api.archive.getScenes(cid, ids),
+                patch: async patches => {
+                    const saved = await api.archive.patchIndex(cid, () => patches);
+                    if (useAppStore.getState().activeCampaignId === cid) useAppStore.getState().setArchiveIndex(saved);
+                },
+                isActive: () => !cancel.cancelled && useAppStore.getState().activeCampaignId === cid,
+                onProgress: (done, total) => setCatchUp({ step: 'scenes', label: 'Writing scene notes', done, total }),
+            });
+            const summary = `${result.tagged} scene${result.tagged === 1 ? '' : 's'} noted`;
+            if (result.stoppedOnErrors) toast.error(`Stopped after 3 failures in a row: ${summary}`);
+            else if (result.aborted) toast.info(`Stopped: ${summary}`);
+            else if (result.failed > 0) toast.warning(`${summary}, ${result.failed} failed (run again to retry)`);
+            else toast.success(summary);
+        } catch (err) {
+            console.error(err);
+            toast.error('Scene notes failed. Run it again to continue.');
+        } finally {
+            setCatchUp(null);
+        }
+    }, [activeCampaignId]);
 
     const handleSetEra = useCallback(async (bookId: string, era: string) => {
         if (!activeCampaignId) return;
@@ -480,6 +526,16 @@ export function ChapterTab() {
                             >
                                 <Wrench size={12} />
                                 <span>Catch Up Campaign ({missingSummaries} chapter{missingSummaries === 1 ? '' : 's'} without summary)</span>
+                            </button>
+                        )}
+                        {!catchUp && missingNotes > 0 && (
+                            <button
+                                onClick={handleSceneNotes}
+                                disabled={bookBusy !== null || isRegenerating !== null}
+                                className="touch-btn w-full flex items-center justify-center gap-1 px-2 py-1.5 rounded border border-dashed border-ice/40 text-ice hover:bg-ice/10 text-[10px] font-bold uppercase disabled:opacity-50"
+                            >
+                                <Wrench size={12} />
+                                <span>Write Scene Notes ({missingNotes} scene{missingNotes === 1 ? '' : 's'} without one)</span>
                             </button>
                         )}
                         {endBookIds.size > KEEP_LOOSE_CHAPTERS && (

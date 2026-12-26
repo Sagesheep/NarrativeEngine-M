@@ -8,6 +8,8 @@ import { createArchiveSlice, type ArchiveSlice } from './slices/archiveSlice';
 import { createLoreSlice, type LoreSlice } from './slices/loreSlice';
 import { createNPCSlice, type NPCSlice } from './slices/npcSlice';
 import { createPressureSlice, type PressureSlice } from './slices/pressureSlice';
+import { setPromptOverrideSource } from '../services/prompts/promptRegistry';
+import { setStepControlSources } from '../services/llm/stepRouting';
 import { registerStore } from '../services/embedding/embeddingScheduler';
 
 // Re-export DEFAULT_* constants for backward compatibility
@@ -56,3 +58,17 @@ export const useAppStore = create<AppState>()((set, get, store) => {
 // browser bundle). The dependency is one-way (store → scheduler), so there is
 // no circular import.
 registerStore(useAppStore);
+
+// Built-in prompts read the active campaign's own versions.
+setPromptOverrideSource(() => useAppStore.getState().context?.promptOverrides);
+
+// Every labelled AI call asks here for the player's model and time limit for its step.
+setStepControlSources(
+    label => {
+        const s = useAppStore.getState();
+        const slot = s.getActivePreset()?.stepRoutes?.[label];
+        return slot ? s.getActiveSlotEndpoint(slot) : undefined;
+    },
+    () => useAppStore.getState().settings.callTimeoutOverrides,
+    () => useAppStore.getState().context?.stepNotes,
+);

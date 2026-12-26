@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { Pencil, Plus, RotateCcw } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { LoreChunk } from '../../types';
+import { LoreEntryEditor } from './LoreEntryEditor';
 import { indexLore, deriveDefaultLoreMeta } from '../../services/lore/loreIndexer';
 import type { IndexingProgress } from '../../services/lore/loreIndexer';
 
@@ -20,6 +21,9 @@ export function LoreTab() {
 
     const [newKeyword, setNewKeyword] = useState<Record<string, string>>({});
     const [newSecondary, setNewSecondary] = useState<Record<string, string>>({});
+    /** The entry being edited, or 'new'. */
+    const [editing, setEditing] = useState<string | null>(null);
+    const [query, setQuery] = useState('');
     const [indexing, setIndexing] = useState(false);
     const [progress, setProgress] = useState<IndexingProgress | null>(null);
     const [confirmRegenId, setConfirmRegenId] = useState<string | null>(null);
@@ -148,6 +152,7 @@ export function LoreTab() {
     };
 
     const renderChunk = (chunk: LoreChunk) => {
+        if (editing === chunk.id) return <LoreEntryEditor key={chunk.id} entry={chunk} onClose={() => setEditing(null)} />;
         const modes = getModes(chunk);
         const isVector = modes.includes('vector');
         const isKeyword = modes.includes('keyword');
@@ -163,6 +168,9 @@ export function LoreTab() {
                     <span className="text-[9px] text-text-dim shrink-0">
                         {chunk.tokens}tk
                     </span>
+                    <button type="button" aria-label={`Edit ${chunk.header}`} onClick={() => setEditing(chunk.id)} className="touch-btn text-text-dim hover:text-terminal shrink-0 flex items-center justify-center">
+                        <Pencil size={14} />
+                    </button>
                 </div>
 
                 <div className="flex items-center gap-3 mb-1.5">
@@ -299,11 +307,13 @@ export function LoreTab() {
         );
     };
 
-    const alwaysChunks = loreChunks.filter(c => {
+    const needle = query.trim().toLowerCase();
+    const shown = needle ? loreChunks.filter(c => c.id === editing || `${c.header}\n${c.content}`.toLowerCase().includes(needle)) : loreChunks;
+    const alwaysChunks = shown.filter(c => {
         const modes = getModes(c);
         return modes.includes('always');
     });
-    const conditionalChunks = loreChunks.filter(c => {
+    const conditionalChunks = shown.filter(c => {
         const modes = getModes(c);
         return !modes.includes('always');
     });
@@ -322,6 +332,22 @@ export function LoreTab() {
                 <div>Total lore: {totalTokens} tokens across {loreChunks.length} chunks</div>
                 <div>Token budget: {settings.contextLimit || 8192} tokens/turn</div>
             </div>
+
+            {editing === 'new' ? <LoreEntryEditor onClose={() => setEditing(null)} /> : (
+                <div className="flex gap-2">
+                    <input
+                        type="search"
+                        aria-label="Search lore"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder="Search lore"
+                        className="flex-1 min-w-0 bg-surface border border-border rounded px-3 text-[16px] md:text-xs text-text-primary min-h-[44px]"
+                    />
+                    <button type="button" onClick={() => setEditing('new')} disabled={!activeCampaignId} className="min-h-[44px] px-3 rounded border border-terminal/40 text-terminal text-xs uppercase tracking-wider flex items-center gap-1.5 disabled:opacity-40">
+                        <Plus size={14} /> Add
+                    </button>
+                </div>
+            )}
 
             <button
                 onClick={runIndex}
@@ -378,7 +404,7 @@ export function LoreTab() {
 
             {loreChunks.length === 0 ? (
                 <p className="text-text-dim/50 text-xs text-center mt-8">
-                    No lore uploaded for this campaign.
+                    No lore yet. Add an entry here, or upload a file when you edit the campaign.
                 </p>
             ) : (
                 <div className="space-y-3">

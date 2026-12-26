@@ -51,7 +51,7 @@ ${fieldDescriptions[field]}`,
         `[WORLD LORE — Use to make tags thematically relevant]\n${worldLore.slice(0, 6000)}`,
     );
 
-    const fullJsonStr = await llmCall(provider, prompt, { priority: 'low' });
+    const fullJsonStr = await llmCall(provider, prompt, { priority: 'low', trackingLabel: 'tag-generation' });
 
     if (fullJsonStr) {
         const cleanStr = extractJson(fullJsonStr);

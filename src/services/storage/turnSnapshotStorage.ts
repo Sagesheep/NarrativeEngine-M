@@ -13,7 +13,11 @@ export const TURN_CONTEXT_FIELDS = [
     'agencyTick', 'agencyHeartbeatDC', 'agencyDigest',
     'arcs', 'arcDigest',
     'notebook', 'lastSceneStakes',
+    'currentPlaceId', 'currentFeature', 'worldDay', 'travel',
 ] as const satisfies readonly (keyof GameContext)[];
+
+/** Saved even when unset, so a rewind to before the first journey clears it. */
+const ALWAYS_SAVED: readonly string[] = ['currentPlaceId', 'currentFeature', 'worldDay', 'travel'];
 
 export type TurnContextFields = Pick<GameContext, typeof TURN_CONTEXT_FIELDS[number]>;
 
@@ -33,7 +37,7 @@ export const MAX_TURN_SNAPSHOTS = 30;
 export function pickTurnContext(context: GameContext): Partial<TurnContextFields> {
     const out: Partial<TurnContextFields> = {};
     for (const f of TURN_CONTEXT_FIELDS) {
-        if (f in context) (out as Record<string, unknown>)[f] = context[f];
+        if (f in context || ALWAYS_SAVED.includes(f)) (out as Record<string, unknown>)[f] = context[f];
     }
     return out;
 }

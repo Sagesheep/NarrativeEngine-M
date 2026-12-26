@@ -66,6 +66,9 @@ export type UISlice = {
     /** Absolute Command: a binding out-of-character instruction for the next send only. null = not armed. */
     armedAbsoluteCommand: string | null;
     setArmedAbsoluteCommand: (text: string | null) => void;
+    /** Guidance from Ask GM for the next send in that campaign only. */
+    armedAskGmNote: { campaignId: string; text: string } | null;
+    setArmedAskGmNote: (note: { campaignId: string; text: string } | null) => void;
     /** Arc Creator: an immediate arc's opening hook that fires on the next send. null = not armed. */
     armedArcHook: ArmedArcHook | null;
     setArmedArcHook: (hook: ArmedArcHook | null) => void;
@@ -117,6 +120,8 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
     clearArmedLoot: () => set({ armedLoot: null }),
     armedAbsoluteCommand: null,
     setArmedAbsoluteCommand: (text) => set({ armedAbsoluteCommand: text }),
+    armedAskGmNote: null,
+    setArmedAskGmNote: (note) => set({ armedAskGmNote: note }),
     armedArcHook: null,
     setArmedArcHook: (hook) => set({ armedArcHook: hook }),
     embeddingsReindexing: { active: false, total: 0, done: 0, reason: null },

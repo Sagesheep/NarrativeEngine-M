@@ -657,7 +657,7 @@ export async function sealChapterCombined(
 
         let output: string;
         try {
-            output = await llmCall(provider, prompt, { priority: 'low', maxTokens, thinkingEffort: sealEffort });
+            output = await llmCall(provider, prompt, { priority: 'low', maxTokens, thinkingEffort: sealEffort, trackingLabel: 'chapter-seal' });
         } catch (err) {
             console.error(`[CombinedSeal] LLM call failed on attempt ${attempt + 1}:`, err);
             if (attempt < maxRetries) continue;

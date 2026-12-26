@@ -1,5 +1,5 @@
 import type { StateCreator } from 'zustand';
-import type { AppSettings, LLMProvider, AIPreset } from '../../types';
+import type { AppSettings, LLMProvider, AIPreset, RouteSlot } from '../../types';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 import { encryptSettingsProviders, decryptSettingsProviders, decryptSettingsPresets } from '../../services/infrastructure';
 import { notify } from '../../services/ports/notify';
@@ -12,7 +12,7 @@ import {
     defaultSettings,
     migrateSettings
 } from '../settingsMigration';
-import { applySlotThinking } from './slotThinking';
+import { applySlotThinking, slotProviderId } from './slotThinking';
 
 
 export {
@@ -54,6 +54,7 @@ export type SettingsSlice = {
     getActiveUtilityEndpoint: () => LLMProvider | undefined;
     getActiveAuxiliaryEndpoint: () => LLMProvider | undefined;
     getActiveImageEndpoint: () => LLMProvider | undefined;
+    getActiveSlotEndpoint: (slot: RouteSlot) => LLMProvider | undefined;
 
     addProvider: (provider: LLMProvider) => void;
     updateProvider: (id: string, patch: Partial<LLMProvider>) => void;
@@ -200,6 +201,14 @@ export const createSettingsSlice: StateCreator<SettingsSlice & { activeCampaignI
         return applySlotThinking(s.settings.providers.find(p => p.id === preset.auxiliaryAIProviderId), preset, 'auxiliary');
     },
 
+    getActiveSlotEndpoint: (slot) => {
+        const s = get();
+        const preset = s.getActivePreset();
+        const id = preset && slotProviderId(preset, slot);
+        if (!id) return undefined;
+        return applySlotThinking(s.settings.providers.find(p => p.id === id), preset, slot);
+    },
+
     getActiveImageEndpoint: () => {
         const s = get();
         const preset = s.getActivePreset();
@@ -250,6 +259,8 @@ export const createSettingsSlice: StateCreator<SettingsSlice & { activeCampaignI
                 if (updated.auxiliaryAIProviderId === id) {
                     updated.auxiliaryAIProviderId = '';
                 }
+                if (updated.customAI1ProviderId === id) updated.customAI1ProviderId = '';
+                if (updated.customAI2ProviderId === id) updated.customAI2ProviderId = '';
                 if (updated.imageAIProviderId === id) {
                     updated.imageAIProviderId = '';
                 }

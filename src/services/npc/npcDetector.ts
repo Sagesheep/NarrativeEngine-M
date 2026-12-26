@@ -252,7 +252,7 @@ When in doubt, REJECT. If none are valid names, return [].`,
     );
 
     try {
-        const raw = await llmCall(provider, prompt, { priority: 'normal', maxTokens: 500, thinkingEffort: 'off' });
+        const raw = await llmCall(provider, prompt, { priority: 'normal', maxTokens: 500, thinkingEffort: 'off', trackingLabel: 'npc-detect' });
 
         if (raw) {
             const cleanStr = extractJson(raw);

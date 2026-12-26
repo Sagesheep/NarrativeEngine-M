@@ -6,7 +6,7 @@ import {
     saveCampaign, saveCampaignState, saveLoreChunks,
     getNPCLedger, saveNPCLedger, getLoreChunks,
 } from '../store/campaignStore';
-import { chunkLoreFile, extractEngineSeeds, parseNPCsFromLore, loadLootTree } from '../services/lore';
+import { keepManualLore, chunkLoreFile, extractEngineSeeds, parseNPCsFromLore, loadLootTree } from '../services/lore';
 import { defaultContext } from '../store/slices/campaignSlice';
 import { dedupeNPCLedger } from '../store/slices/npcSlice';
 import { mergeLoreNPCs } from '../services/npc/npcCanon';
@@ -125,10 +125,10 @@ export function CampaignHub() {
                     .filter(c => c.modesUserEdited)
                     .map(c => [c.id, { activationModes: c.activationModes, modesUserEdited: true as const }])
             );
-            const chunks = newChunks.map(c => {
+            const chunks = keepManualLore(newChunks.map(c => {
                 const p = preservedModes.get(c.id);
                 return p ? { ...c, ...p } : c;
-            });
+            }), existingChunks);
             await saveLoreChunks(campaign.id, chunks);
 
             // Non-blocking LLM keyword enrichment — fire and forget

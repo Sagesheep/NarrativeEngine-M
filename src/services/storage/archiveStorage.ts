@@ -1,7 +1,9 @@
-import { createStore, del as idbDel, type UseStore } from 'idb-keyval';
+import { createStore, del as idbDel, update as idbUpdate, type UseStore } from 'idb-keyval';
 import { nextChapterNumber, chapterIdFor } from '../../utils/chapterIds';
 import type { ArchiveChapter, SemanticFact } from '../../types';
 import { buildArchiveIndexEntry, extractNPCFacts } from '../archive';
+import { relationshipStorage } from './relationshipStorage';
+import { reopenHooks } from '../archive/sceneTags';
 import { getList, setList, k, type SceneRecord } from './_helpers';
 
 // Use the same database/object store as idb-keyval's default store. All reads
@@ -108,7 +110,9 @@ export const archiveStorage = {
         await setList(k(cid, 'scenes'), scenes.filter(s => !idEq(s.sceneId)));
 
         const index = await getList<import('../../types').ArchiveIndexEntry>(k(cid, 'archive_index'));
-        await setList(k(cid, 'archive_index'), index.filter(e => !idEq(e.sceneId)));
+        await setList(k(cid, 'archive_index'), reopenHooks(index.filter(e => !idEq(e.sceneId)), idEq));
+
+        await relationshipStorage.pruneScenes(cid, n => n === target);
 
         const facts = await getList<SemanticFact>(k(cid, 'facts'));
         await setList(k(cid, 'facts'), facts.filter(f => !idEq(f.sceneId)));
@@ -172,7 +176,9 @@ export const archiveStorage = {
         await setList(k(cid, 'scenes'), scenes.filter(s => parseInt(s.sceneId, 10) < fromNum));
 
         const index = await getList<import('../../types').ArchiveIndexEntry>(k(cid, 'archive_index'));
-        await setList(k(cid, 'archive_index'), index.filter(e => parseInt(e.sceneId, 10) < fromNum));
+        await setList(k(cid, 'archive_index'), reopenHooks(index.filter(e => parseInt(e.sceneId, 10) < fromNum), id => parseInt(id, 10) >= fromNum));
+
+        await relationshipStorage.pruneScenes(cid, n => n >= fromNum);
 
         const facts = await getList<SemanticFact>(k(cid, 'facts'));
         await setList(k(cid, 'facts'), facts.filter(f => parseInt(f.sceneId, 10) < fromNum));
@@ -221,10 +227,27 @@ export const archiveStorage = {
         await idbDel(k(cid, 'archive_index'));
         await idbDel(k(cid, 'chapters'));
         await idbDel(k(cid, 'books'));
+        await relationshipStorage.pruneScenes(cid, () => true);
     },
 
     async updateIndex(cid: string, index: import('../../types').ArchiveIndexEntry[]): Promise<void> {
         await setList(k(cid, 'archive_index'), index);
+    },
+
+    /** Changes some entries in one read-and-write step, so background jobs that finish
+     *  together don't undo each other. Returns the index as saved. */
+    async patchIndex(
+        cid: string,
+        change: (index: import('../../types').ArchiveIndexEntry[]) => ({ sceneId: string } & Partial<import('../../types').ArchiveIndexEntry>)[],
+    ): Promise<import('../../types').ArchiveIndexEntry[]> {
+        let saved: import('../../types').ArchiveIndexEntry[] = [];
+        await idbUpdate<import('../../types').ArchiveIndexEntry[]>(k(cid, 'archive_index'), old => {
+            const index = old ?? [];
+            const patches = new Map(change(index).map(p => [p.sceneId, p]));
+            saved = index.map(entry => (patches.has(entry.sceneId) ? { ...entry, ...patches.get(entry.sceneId) } : entry));
+            return saved;
+        });
+        return saved;
     },
 
     // Whole-word, case-insensitive rename of a name across the sealed archive:
@@ -252,11 +275,15 @@ export const archiveStorage = {
             const userSnippet = e.userSnippet ? sub(e.userSnippet) : e.userSnippet;
             const keywords = e.keywords?.map(sub);
             const npcsMentioned = e.npcsMentioned?.map(sub);
+            const definition = e.definition ? sub(e.definition) : e.definition;
+            const hooks = e.hooks?.map(h => ({ ...h, what: sub(h.what), with: h.with.map(sub) }));
             if (userSnippet !== e.userSnippet
+                || definition !== e.definition
+                || JSON.stringify(hooks) !== JSON.stringify(e.hooks)
                 || JSON.stringify(keywords) !== JSON.stringify(e.keywords)
                 || JSON.stringify(npcsMentioned) !== JSON.stringify(e.npcsMentioned)) {
                 idxChanged = true;
-                return { ...e, userSnippet, keywords, npcsMentioned };
+                return { ...e, userSnippet, keywords, npcsMentioned, ...(definition ? { definition } : {}), ...(hooks ? { hooks } : {}) };
             }
             return e;
         });

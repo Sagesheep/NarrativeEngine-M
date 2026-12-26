@@ -1,4 +1,6 @@
 import type { ChatMessage, NPCEntry, NPCSignatureKit } from '../../types';
+import { describeHex } from './agencyBands';
+import { clipLine } from './npcFieldLimits';
 import { sanitizeSignatureKit, renderSignatureKit } from './signatureKit';
 
 // Player-character fact maintenance.
@@ -50,6 +52,38 @@ export function renderPcCurrentState(pc: NPCEntry | undefined): string {
     if (pc.condition && pc.condition !== 'healthy') bits.push(`Condition: ${pc.condition}`);
     if (bits.length === 0) return '';
     return `Current state (authoritative — overrides any older trait): ${bits.join(' | ')}`;
+}
+
+/** Placeholders the generators write for "not known". */
+const BLANK = /^(unknown|neutral|none|n\/a)$/i;
+
+/**
+ * The rest of the player character's ledger entry: who they are, for the story model.
+ * '' when nothing is filled in. What changes in play (appearance, kit, condition) is in
+ * renderPcCurrentState; `withState` adds it here when no profile block carries it.
+ */
+export function renderPcSheet(pc: NPCEntry | undefined, withState: boolean): string {
+    if (!isFactMaintenanceEligible(pc)) return '';
+    const lines: string[] = [];
+    const add = (label: string, text: string | undefined, max: number) => {
+        const clipped = clipLine(text, max);
+        if (clipped && !BLANK.test(clipped)) lines.push(`${label}: ${clipped}`);
+    };
+    add('Aliases', pc.aliases, 80);
+    add('Personality', pc.personality || pc.disposition, 300);
+    if (pc.personalityHex) lines.push(`Temperament: ${describeHex(pc.personalityHex)}`);
+    add('Traits', pc.traits?.join(', '), 160);
+    add('Voice', pc.voice, 160);
+    add('Faction', pc.faction, 120);
+    add('Background', pc.storyRelevance, 300);
+    if (pc.status !== 'Alive') add('Status', pc.status, 60);
+    add('Wants now', pc.wants?.short?.[0] || pc.drives?.sceneWant, 120);
+    add('Pursuing', pc.wants?.medium?.[0] || pc.drives?.sessionWant, 120);
+    add('Goal', pc.wants?.long || pc.drives?.coreWant || pc.goals, 160);
+    const state = withState ? renderPcCurrentState(pc) : '';
+    if (state) lines.push(state);
+    if (lines.length === 0) return '';
+    return `[PLAYER CHARACTER SHEET — ${clipLine(pc.name, 60) || 'Unnamed'}, played by the human. Describe them consistently with this; never decide their actions or words]\n${lines.join('\n')}`;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/["“”'‘’`]/g, '').replace(/\s+/g, ' ').trim();

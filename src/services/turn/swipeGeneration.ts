@@ -1,3 +1,4 @@
+import { routeProvider, STORY_STEP } from '../llm/stepRouting';
 import type { LLMProvider, SamplingConfig, SwipeVariant } from '../../types';
 import type { OpenAIMessage } from '../llm/llmService';
 import { sendMessage } from '../chatEngine';
@@ -39,7 +40,10 @@ export function generateSwipeVariant(
     opts: SwipeGenerationOptions,
     onChunk: (text: string) => void,
 ): Promise<SwipeGenerationResult> {
-    const { provider, cachedPayload, modelName, temperature, abortSignal, guidance, sceneNote } = opts;
+    const { cachedPayload, temperature, abortSignal, guidance, sceneNote } = opts;
+
+    const provider = routeProvider(STORY_STEP, opts.provider);
+    const modelName = provider === opts.provider ? opts.modelName : provider.modelName;
 
     // Sanitize with allowTools=false (swipes 2–5 never get tools).
     const sanitized = sanitizePayloadForApi(cachedPayload, false, modelName);

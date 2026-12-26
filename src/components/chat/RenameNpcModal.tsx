@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, Replace, Loader2 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { relationshipStorage } from '../../services/storage/relationshipStorage';
 import { archiveStorage } from '../../services/storage/archiveStorage';
 import { useBackHandler } from '../../hooks/useBackHandler';
 import { toast } from '../Toast';
@@ -46,11 +47,19 @@ export function RenameNpcModal() {
 
             const msgCount = state.renameAcrossMessages(from, targetName);
             const firstNameCount = state.renameFirstNameInLatestAssistant(from, targetName);
+            const before = state.npcLedger;
             const ledger = state.mergeOrRenameNpc(from, targetName, turn);
 
             let archiveCount = 0;
             if (cid) {
                 archiveCount = await archiveStorage.renameText(cid, from, targetName);
+                if (ledger === 'merged') {
+                    const left = useAppStore.getState().npcLedger;
+                    const removed = before.find(n => !left.some(x => x.id === n.id));
+                    const key = targetName.toLowerCase();
+                    const kept = left.find(n => [n.name, ...(n.aliases || '').split(',')].some(x => x.trim().toLowerCase() === key));
+                    if (removed && kept) await relationshipStorage.moveNpc(cid, removed.id, kept.id);
+                }
                 // refresh in-memory index so snippets/recall reflect the rename
                 const fresh = await archiveStorage.getIndex(cid);
                 state.setArchiveIndex(fresh);

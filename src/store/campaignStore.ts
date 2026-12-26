@@ -46,6 +46,7 @@ export async function deleteCampaign(id: string): Promise<void> {
     await del(`items_${id}`);
     await del(`skills_${id}`);
     await del(`${id}_turn_snapshots`);
+    await del(`${id}_relationship_memories`);
     await imageStorage.deleteAll(id);
 }
 

@@ -13,9 +13,11 @@ export async function llmParseJson<T>(
     provider: LLMProvider,
     prompt: string,
     contextLabel: string,
+    /** The step this call belongs to (services/llm/stepRouting.ts). */
+    trackingLabel: string,
 ): Promise<T | null> {
     // JSON extraction: thinking off, as desktop runs its NPC calls.
-    const firstResponse = await llmCall(provider, prompt, { priority: 'low', thinkingEffort: 'off' });
+    const firstResponse = await llmCall(provider, prompt, { priority: 'low', thinkingEffort: 'off', trackingLabel });
     if (!firstResponse) return null;
 
     const firstClean = extractJson(firstResponse);
@@ -24,7 +26,7 @@ export async function llmParseJson<T>(
     } catch (firstErr) {
         console.warn(`[${contextLabel}] First parse failed, retrying with stricter prompt...`, firstErr);
         const retryPrompt = `${prompt}\n\nYour previous response was:\n${firstResponse}\n${RETRY_SUFFIX}`;
-        const retryResponse = await llmCall(provider, retryPrompt, { priority: 'low', thinkingEffort: 'off' });
+        const retryResponse = await llmCall(provider, retryPrompt, { priority: 'low', thinkingEffort: 'off', trackingLabel });
         if (!retryResponse) return null;
         const retryClean = extractJson(retryResponse);
         try {

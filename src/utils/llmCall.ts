@@ -4,6 +4,7 @@ import { getApiFormat, getChatUrl, buildChatHeaders, buildChatBody, extractConte
 import { isThinkingControlRejection, markThinkingControlRefused } from './thinkingControl';
 import { ensureModelCatalog, ensureOpenRouterServiceTiers } from '../services/llm/modelCatalog';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { resolveCallTimeout, routeProvider, withStepNote } from '../services/llm/stepRouting';
 import { startUtilityCall, type UtilityCallHandle } from '../services/llm/utilityCallTracker';
 import { recordCacheUsage } from '../services/llm/cacheTelemetry';
 import { noKeepAlive } from './nativeHttp';
@@ -28,15 +29,16 @@ export class UtilityTimeoutError extends Error {
 }
 
 export async function llmCall(
-    provider: LLMProvider,
-    prompt: string,
-    opts?: {
+    defaultProvider: LLMProvider,
+    basePrompt: string,
+    callOpts?: {
         signal?: AbortSignal;
         maxTokens?: number;
         temperature?: number;
         priority?: LLMCallPriority;
         thinkingEffort?: ThinkingEffort;
-        /** If set, registers this call with utilityCallTracker so UI can show countdown + EXTEND. */
+        /** Names the step (services/llm/stepRouting.ts), so the player can give it its own model and
+         *  time limit. With a time limit, utilityCallTracker also shows a countdown + EXTEND. */
         trackingLabel?: string;
         /** Soft deadline in ms. On expiry, aborts the request and rejects with UtilityTimeoutError. Caller should fall back. */
         timeoutMs?: number;
@@ -48,6 +50,10 @@ export async function llmCall(
         retryTimeoutMs?: number;
     }
 ): Promise<string> {
+    const provider = routeProvider(callOpts?.trackingLabel, defaultProvider);
+    const prompt = withStepNote(callOpts?.trackingLabel, basePrompt);
+    const timeoutMs = resolveCallTimeout(callOpts?.trackingLabel, callOpts?.timeoutMs);
+    const opts = timeoutMs === callOpts?.timeoutMs ? callOpts : { ...callOpts, timeoutMs, retryTimeoutMs: undefined };
     if (!opts?.trackingLabel || !opts?.timeoutMs) {
         return runInner(provider, prompt, opts, opts?.trackingLabel ?? 'utility');
     }

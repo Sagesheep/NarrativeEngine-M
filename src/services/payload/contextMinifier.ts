@@ -9,6 +9,7 @@
  */
 
 import type { LoreChunk, NPCEntry } from '../../types';
+import { clipLine, NPC_FIELD_FLOORS, type NpcFieldLimits } from '../npc/npcFieldLimits';
 
 /**
  * Strip markdown formatting from a block of text.
@@ -137,20 +138,18 @@ export function minifyLoreChunk(chunk: LoreChunk): string {
  * [Aff: …] band), and the free-text personality is omitted once the personality hexagon exists
  * so the model sees one personality signal, not two.
  */
-export function minifyNPC(npc: NPCEntry, offStage?: boolean, goalSentElsewhere = false): string {
+export function minifyNPC(npc: NPCEntry, offStage?: boolean, goalSentElsewhere = false, limits: NpcFieldLimits = NPC_FIELD_FLOORS): string {
     const aliases = npc.aliases ? `(${npc.aliases})` : '';
     const name = npc.name.toUpperCase();
     const status = npc.status || 'Alive';
     const frozenTag = offStage ? ' [KNOWLEDGE FROZEN]' : '';
 
-    const appearance = (npc.appearance || '?').length > 80
-        ? (npc.appearance || '?').substring(0, 80) + '…'
-        : (npc.appearance || '?');
+    const appearance = clipLine(npc.appearance || '?', limits.appearance);
 
     const personalityRaw = npc.personality || npc.disposition || '';
     const personality = npc.personalityHex
         ? ''
-        : (personalityRaw.length > 60 ? personalityRaw.substring(0, 60) + '…' : (personalityRaw || '?'));
+        : clipLine(personalityRaw || '?', limits.personality);
 
     // Goals are not sent when the caller already sends wants.long as GOAL (full detail):
     // the free text would repeat it. Brief NPCs get no GOAL line, so they keep goals.

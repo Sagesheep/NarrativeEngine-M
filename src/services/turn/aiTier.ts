@@ -7,7 +7,8 @@ export type TierFeature =
   | 'sceneStakesClassify'
   | 'heartbeatTick' | 'timeskipRun'
   | 'arcTick' | 'arcSpawn'
-  | 'directorBrief';
+  | 'directorBrief'
+  | 'sceneAnalysis' | 'recallPicker' | 'relationshipMemory' | 'locationScan';
 
 // archiveFunnel, expandQuery and planner are off in every tier (ported from
 // desktop, 2026-10). The funnel let a yes/no model call pick up to three chapters
@@ -27,6 +28,7 @@ const MATRIX: Record<AiTier, Record<TierFeature, boolean>> = {
         heartbeatTick: false, timeskipRun: false,
         arcTick: false, arcSpawn: false,
         directorBrief: false,
+        sceneAnalysis: false, recallPicker: false, relationshipMemory: false, locationScan: false,
     },
     pro: {
         introEngine: false, planner: false, expandQuery: false, reranker: false, archiveFunnel: false,
@@ -37,6 +39,7 @@ const MATRIX: Record<AiTier, Record<TierFeature, boolean>> = {
         heartbeatTick: true, timeskipRun: true,
         arcTick: true, arcSpawn: true,
         directorBrief: true,
+        sceneAnalysis: true, recallPicker: true, relationshipMemory: true, locationScan: true,
     },
     max: {
         introEngine: true, planner: false, expandQuery: false, reranker: true, archiveFunnel: false,
@@ -47,6 +50,7 @@ const MATRIX: Record<AiTier, Record<TierFeature, boolean>> = {
         heartbeatTick: true, timeskipRun: true,
         arcTick: true, arcSpawn: true,
         directorBrief: true,
+        sceneAnalysis: true, recallPicker: true, relationshipMemory: true, locationScan: true,
     },
 };
 

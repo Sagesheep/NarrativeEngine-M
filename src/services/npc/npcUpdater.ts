@@ -88,7 +88,7 @@ Corrected: the loadout did not change — send no signatureKit at all.`,
         const parsed = await llmParseJson<{
             updates?: Array<{ name?: string; changes?: Partial<NPCEntry> }>;
             tones?: Array<{ name?: string; tone?: string }>;
-        }>(provider, prompt, 'NPC Updater');
+        }>(provider, prompt, 'NPC Updater', 'npc-update');
 
         const findTarget = (name: string) => npcsToCheck.find(n =>
             n.name?.toLowerCase() === name.toLowerCase() ||

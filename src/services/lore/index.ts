@@ -1,4 +1,4 @@
-export { chunkLoreFile } from './loreChunker';
+export { chunkLoreFile, keepManualLore } from './loreChunker';
 export { retrieveRelevantLore, searchLoreByQuery } from './loreRetriever';
 export { runLoreCheck, buildVerifierPrompt, buildSearchQuery, runDirectRewrite, buildRewritePrompt } from './loreCheck';
 export { extractEngineSeeds } from './loreEngineSeeder';

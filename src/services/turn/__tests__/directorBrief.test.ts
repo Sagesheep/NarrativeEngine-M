@@ -175,17 +175,17 @@ describe('runDirectorBrief', () => {
             }));
             const prompt = mockLlmCall.mock.calls[0][1] as string;
             // FABLE-AUTHORED template markers (verbatim)
-            expect(prompt).toContain('You are the Continuity Director of an ongoing role-played campaign.');
-            expect(prompt).toContain('<watchdog_dossier>');
-            expect(prompt).toContain('</watchdog_dossier>');
+            expect(prompt).toContain('You are the Director of an ongoing role-played campaign.');
+            expect(prompt).toContain('<watchdog_notes>');
+            expect(prompt).toContain('</watchdog_notes>');
             expect(prompt).toContain('<previous_gm_turn>');
             expect(prompt).toContain('</previous_gm_turn>');
             expect(prompt).toContain('<player_input>');
             expect(prompt).toContain('</player_input>');
             expect(prompt).toContain('<active_npcs>');
             expect(prompt).toContain('</active_npcs>');
-            expect(prompt).toContain('<recent_events>');
-            expect(prompt).toContain('</recent_events>');
+            expect(prompt).toContain('<story_so_far>');
+            expect(prompt).toContain('</story_so_far>');
             expect(prompt).toContain('OUTPUT exactly this, nothing else:');
             expect(prompt).toContain('WRITER BRIEF');
             // Slot fills
@@ -193,7 +193,6 @@ describe('runDirectorBrief', () => {
             expect(prompt).toContain('LAST_GM');
             expect(prompt).toContain('USER_MSG');
             expect(prompt).toContain('Ingrid');
-            expect(prompt).toContain('SUMMARY');
         });
 
         it('uses auxiliary provider when one resolves; falls back to story provider', async () => {
@@ -270,6 +269,14 @@ describe('runDirectorBrief', () => {
             await runDirectorBrief(baseInput({ userMessage: 'first' }));
             await runDirectorBrief(baseInput({ userMessage: 'second' }));
             expect(mockLlmCall).toHaveBeenCalledTimes(2);
+        });
+
+        it('re-calls the LLM when the last GM reply or the strength changes', async () => {
+            mockLlmCall.mockResolvedValue(VALID_BRIEF);
+            await runDirectorBrief(baseInput({ userMessage: 'Continue.', lastAssistant: 'One.' }));
+            await runDirectorBrief(baseInput({ userMessage: 'Continue.', lastAssistant: 'Two.' }));
+            await runDirectorBrief(baseInput({ userMessage: 'Continue.', lastAssistant: 'Two.', bold: true }));
+            expect(mockLlmCall).toHaveBeenCalledTimes(3);
         });
 
         it('re-calls the LLM when campaignId changes', async () => {
@@ -668,27 +675,30 @@ describe('renderDirectorPrompt', () => {
             userMessage: 'USER_MSG',
             npcSummary: 'NPC_SUMMARY',
             recentEvents: 'EVENTS',
+            storySoFar: 'STORY',
+            openThreads: 'THREADS',
+            pastMoves: 'MOVES',
+            playerCharacter: 'Kai',
         });
-        expect(prompt).toContain('<watchdog_dossier>\nDOSSIER\n</watchdog_dossier>');
+        expect(prompt).toContain('<watchdog_notes>\nDOSSIER\n</watchdog_notes>');
         expect(prompt).toContain('<previous_gm_turn>\nLAST_GM\n</previous_gm_turn>');
         expect(prompt).toContain('<player_input>\nUSER_MSG\n</player_input>');
         expect(prompt).toContain('<active_npcs>\nNPC_SUMMARY\n</active_npcs>');
-        expect(prompt).toContain('<recent_events>\nEVENTS\n</recent_events>');
+        expect(prompt).toContain('<story_so_far>\nSTORY\n</story_so_far>');
+        expect(prompt).toContain('<open_threads>\nTHREADS\n</open_threads>');
+        expect(prompt).toContain('<your_recent_moves>\nMOVES\n</your_recent_moves>');
+        expect(prompt).toContain('<player_character>\nKai\n</player_character>');
+        expect(prompt).not.toMatch(/\{\{\w+\}\}/);
     });
 
-    it('contains the continuity-first consideration steps and output contract', () => {
-        const prompt = renderDirectorPrompt({
-            dossierText: '', lastAssistant: '', userMessage: '', npcSummary: '', recentEvents: '',
-        });
-        expect(prompt).toContain('1. World-law and continuity');
-        expect(prompt).toContain('2. Fair adjudication');
-        expect(prompt).toContain('3. Watchdog triage');
-        expect(prompt).toContain('4. Restraint');
-        expect(prompt).toContain('Do not turn a clever, lawful, or tactically sound player action into a moral failing');
-        expect(prompt).toContain('do not schedule disagreement, decentering, callbacks, staleness changes, twists, or emotional escalation');
-        // Output contract.
-        expect(prompt).toContain('Each directive is one imperative line naming specific characters.');
-        expect(prompt).toContain('If nothing is needed, output "WRITER BRIEF" followed by "- [SUGGESTION] Proceed naturally."');
+    it('offers COMPLICATE only when bold', () => {
+        const slots = { dossierText: '', lastAssistant: '', userMessage: '', npcSummary: '', recentEvents: '' };
+        const light = renderDirectorPrompt(slots);
+        expect(light).toContain('STRENGTH: LIGHT.');
+        expect(light).not.toContain('COMPLICATE');
+        const bold = renderDirectorPrompt({ ...slots, bold: true });
+        expect(bold).toContain('STRENGTH: BOLD.');
+        expect(bold).toContain('PAY OFF | CUT | COMPLICATE');
     });
 });
 

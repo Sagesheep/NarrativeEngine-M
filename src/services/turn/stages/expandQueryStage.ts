@@ -63,7 +63,8 @@ export async function expandQuery(query: string, messages: readonly ChatMessage[
             priority: 'high',
             maxTokens: 200,
             thinkingEffort: 'off',
-            ...(timeoutMs ? { timeoutMs, trackingLabel: 'expandQuery' } : {}),
+            timeoutMs,
+            trackingLabel: 'expandQuery',
         });
 
         let clean = raw.replace(/<think>[\s\S]*?<\/think>/gi, '');

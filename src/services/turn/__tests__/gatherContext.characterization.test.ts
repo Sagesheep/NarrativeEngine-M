@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
     retrieveRelevantLore: vi.fn(),
     retrieveRelevantRules: vi.fn(),
     chunkLoreFile: vi.fn(),
-    recallArchiveScenes: vi.fn(),
+    fetchRecallScenes: vi.fn(),
     retrieveArchiveMemory: vi.fn(),
     fetchArchiveScenes: vi.fn(),
     deepArchiveScanV2: vi.fn(),
@@ -44,7 +44,8 @@ vi.mock('../../lore', () => ({
     chunkLoreFile: h.chunkLoreFile,
 }));
 vi.mock('../../archive', () => ({
-    recallArchiveScenes: h.recallArchiveScenes,
+    fetchRecallScenes: h.fetchRecallScenes,
+    recallShortForm: () => undefined,
     retrieveArchiveMemory: h.retrieveArchiveMemory,
     fetchArchiveScenes: h.fetchArchiveScenes,
     deepArchiveScanV2: h.deepArchiveScanV2,
@@ -149,7 +150,7 @@ beforeEach(() => {
     h.semanticSearch.mockResolvedValue([]);
     h.retrieveRelevantLore.mockReturnValue([]);
     h.retrieveRelevantRules.mockReturnValue([]);
-    h.recallArchiveScenes.mockResolvedValue([{ sceneId: '010', content: 'flat scene', tokens: 5 }]);
+    h.fetchRecallScenes.mockResolvedValue([{ sceneId: '010', content: 'flat scene', tokens: 5 }]);
     h.retrieveArchiveMemory.mockReturnValue([]);
     h.fetchArchiveScenes.mockResolvedValue([]);
     h.deepArchiveScanV2.mockResolvedValue('');
@@ -172,7 +173,7 @@ describe('gatherContext characterization', () => {
 
         expect(h.semanticSearchScored).not.toHaveBeenCalled();
         expect(result.semanticArchiveHits).toEqual([]);
-        expect(h.recallArchiveScenes).toHaveBeenCalled();
+        expect(h.fetchRecallScenes).toHaveBeenCalled();
         expect(result.archiveRecall).toEqual([{ sceneId: '010', content: 'flat scene', tokens: 5 }]);
         expect(result.payloadResult).toEqual({ messages: [], _sentinel: true });
     });
@@ -191,7 +192,7 @@ describe('gatherContext characterization', () => {
         // semantic search is NOT tier-gated — runs whenever the embedder is ready.
         expect(h.semanticSearchScored).toHaveBeenCalled();
         expect(result.semanticArchiveHits.map(x => x.id)).toEqual(['001', '002']);
-        expect(h.recallArchiveScenes).toHaveBeenCalled();
+        expect(h.fetchRecallScenes).toHaveBeenCalled();
         expect(result.archiveRecall).toEqual([{ sceneId: '010', content: 'flat scene', tokens: 5 }]);
     });
 
@@ -200,7 +201,7 @@ describe('gatherContext characterization', () => {
         const result = await gatherContext(makeState({ chapters: [makeChapter('CH01')] }), makeCallbacks(), 'tell me about the gate', 'u1', port);
 
         expect(h.recallWithChapterFunnel).not.toHaveBeenCalled();
-        expect(h.recallArchiveScenes).toHaveBeenCalled();
+        expect(h.fetchRecallScenes).toHaveBeenCalled();
         expect(result.archiveRecall).toEqual([{ sceneId: '010', content: 'flat scene', tokens: 5 }]);
     });
 
@@ -211,7 +212,7 @@ describe('gatherContext characterization', () => {
         const result = await gatherContext(makeState({ chapters: [makeChapter('CH01')] }), makeCallbacks(), 'tell me about the gate', 'u1', port);
 
         expect(h.recallWithChapterFunnel).toHaveBeenCalled();
-        expect(h.recallArchiveScenes).not.toHaveBeenCalled();
+        expect(h.fetchRecallScenes).not.toHaveBeenCalled();
         expect(result.archiveRecall).toEqual([{ sceneId: '001', content: 'The gate fell.', tokens: expect.any(Number) }]);
     });
 
@@ -226,7 +227,7 @@ describe('gatherContext characterization', () => {
             const result = await p;
 
             expect(h.recallWithChapterFunnel).toHaveBeenCalled();
-            expect(h.recallArchiveScenes).toHaveBeenCalled(); // fallback fired
+            expect(h.fetchRecallScenes).toHaveBeenCalled(); // fallback fired
             expect(result.archiveRecall).toEqual([{ sceneId: '010', content: 'flat scene', tokens: 5 }]);
         } finally {
             vi.useRealTimers();
@@ -293,7 +294,7 @@ describe('gatherContext characterization', () => {
         await Promise.resolve();
         // The search has not finished, and the recommender call is already out.
         expect(h.recommendContext).toHaveBeenCalled();
-        expect(h.recallArchiveScenes).not.toHaveBeenCalled();
+        expect(h.fetchRecallScenes).not.toHaveBeenCalled();
 
         finishSearch([{ id: '001', score: 0.9 }]);
         const result = await p;

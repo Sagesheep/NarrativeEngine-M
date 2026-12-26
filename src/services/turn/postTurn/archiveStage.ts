@@ -3,7 +3,7 @@
  * Index patching, NPC validation, auto-enable character profile.
  */
 
-import type { NPCEntry, WitnessSource } from '../../../types';
+import type { ArchiveIndexEntry, NPCEntry, WitnessSource } from '../../../types';
 import type { TurnState, TurnCallbacks } from '../turnTypes';
 import { tierAllows, NPC_UPDATE_COOLDOWN } from '../aiTier';
 import { api } from '../../apiClient';
@@ -11,6 +11,8 @@ import { updateExistingNPCs, backfillNPCDrives, populateAgencyFields } from '../
 import { extractNPCNames, classifyNPCNames, validateNPCCandidates, filterUpdatableNPCs, isAgencyEligible, completeShortWant, drawShortWants } from '../../npc';
 import { backgroundQueue } from '../../infrastructure';
 import { rateImportance } from '../../archive';
+import { analyzeScene } from '../../archive/sceneAnalysis';
+import { closeHookPatches, hooksNamedInText, openHooks } from '../../archive/sceneTags';
 import { parsePresentHeader, resolveNPCIds, auxWitnessFallback, tryWithFallback } from './witnessStage';
 
 export function queueIndexPatch(state: TurnState, callbacks: TurnCallbacks, appendedSceneId: string | undefined, displayInput: string, lastAssistantContent: string, npcLedger: NPCEntry[], activeCampaignId: string): void {
@@ -27,7 +29,8 @@ export function queueIndexPatch(state: TurnState, callbacks: TurnCallbacks, appe
     // the fallbacks below run only when the reply has no 👥 field at all.
     const headerIds = headerNames === null ? null : resolveNPCIds(headerNames, npcLedgerSnap);
     backgroundQueue.push('Index-Patch', async () => {
-        let changed = false;
+        // Only what this job decides; saved in one step at the end, because other jobs change the index meanwhile.
+        const patch: Partial<ArchiveIndexEntry> = {};
         const index = await api.archive.getIndex(cid);
         const entry = index.find(e => e.sceneId === sceneId);
         if (!entry) return;
@@ -38,12 +41,12 @@ export function queueIndexPatch(state: TurnState, callbacks: TurnCallbacks, appe
                 const llmImportance = await tryWithFallback('ImportanceRater',
                     () => rateImportance(ratingProvider, userText, gmText, recentMsgs),
                     () => storyProvider ? rateImportance(storyProvider, userText, gmText, recentMsgs) : Promise.resolve(3));
-                if (llmImportance !== entry.importance) { entry.importance = llmImportance; changed = true; }
+                if (llmImportance !== entry.importance) patch.importance = llmImportance;
             } catch (e) { console.warn('[TurnPostProcess] Importance rating failed:', e); }
         }
         if (headerIds !== null) {
-            entry.npcsWitnessed = headerIds.length > 0 ? headerIds : undefined;
-            entry.witnessSource = 'header' as WitnessSource; changed = true;
+            patch.npcsWitnessed = headerIds.length > 0 ? headerIds : undefined;
+            patch.witnessSource = 'header';
         } else {
             let resolvedIds: string[] = []; let source: WitnessSource = 'empty';
             const extractionProvider = state.getExtractionProvider?.();
@@ -56,15 +59,36 @@ export function queueIndexPatch(state: TurnState, callbacks: TurnCallbacks, appe
                 resolvedIds = existingNpcs.map(n => n.id);
                 source = resolvedIds.length > 0 ? 'body_fallback' : 'empty';
             }
-            entry.npcsWitnessed = resolvedIds.length > 0 ? resolvedIds : undefined;
-            entry.witnessSource = source; changed = true;
+            patch.npcsWitnessed = resolvedIds.length > 0 ? resolvedIds : undefined;
+            patch.witnessSource = source;
         }
-        if (changed) {
-            const { offlineStorage } = await import('../../storage');
-            await offlineStorage.archive.updateIndex(cid, index);
-            callbacks.setArchiveIndex([...index]);
-        }
+        callbacks.setArchiveIndex(await api.archive.patchIndex(cid, () => [{ sceneId, ...patch }]));
     }).catch((e) => console.warn('[TurnPostProcess] Index-Patch queue push failed:', e));
+}
+
+/** One background call per scene: its one-line definition, events, tags and story hooks.
+ *  Recall, the Director and relationship memory all read what it saves. */
+export function queueSceneAnalysis(state: TurnState, callbacks: TurnCallbacks, sceneId: string, displayInput: string, gmText: string, activeCampaignId: string): void {
+    const provider = state.getFreshSummarizerProvider?.() ?? state.getFreshProvider();
+    if (!provider || !tierAllows(state.settings.aiTier, 'sceneAnalysis')) return;
+    backgroundQueue.push('Scene-Analysis', async () => {
+        const sceneText = `${displayInput}\n\n${gmText}`;
+        const known = openHooks((await api.archive.getIndex(activeCampaignId)).filter(e => e.sceneId !== sceneId));
+        const analysis = await analyzeScene(provider, sceneText, sceneId, { openHooks: hooksNamedInText(known, sceneText) });
+        if (!analysis) return;
+        callbacks.setArchiveIndex(await api.archive.patchIndex(activeCampaignId, index => {
+            const entry = index.find(e => e.sceneId === sceneId);
+            if (!entry) return []; // the scene was rolled back meanwhile
+            return [{
+                sceneId,
+                // Events from the chapter seal are better informed, so they are never replaced.
+                ...(!entry.events?.length && analysis.events.length > 0 ? { events: analysis.events } : {}),
+                tags: analysis.tags,
+                hooks: analysis.hooks,
+                ...(analysis.definition ? { definition: analysis.definition } : {}),
+            }, ...closeHookPatches(index, analysis.resolvedHookIds, sceneId)];
+        }));
+    }).catch((e) => console.warn('[TurnPostProcess] Scene analysis failed:', e));
 }
 
 export function queueNPCValidation(state: TurnState, callbacks: TurnCallbacks, extractedNames: string[], npcLedger: NPCEntry[], lastAssistantContent: string, activeCampaignId: string): void {

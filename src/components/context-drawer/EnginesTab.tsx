@@ -71,6 +71,18 @@ export function EnginesTab() {
                         </button>
                     </div>
                 </section>
+                <section className="bg-void border border-border p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                        <h3 className="text-[11px] text-terminal uppercase tracking-wider font-bold">Relationship memory</h3>
+                        <Toggle active={context.relationshipMemory === true} onChange={() => updateContext({ relationshipMemory: context.relationshipMemory !== true })} />
+                    </div>
+                    <p className="text-xs text-text-dim leading-relaxed">
+                        NPCs remember specific moments with you and each other, instead of one like/dislike word. See and edit them on each NPC's page.
+                    </p>
+                    <p className="text-xs text-text-dim leading-relaxed">
+                        Costs one background Utility AI call per scene, plus up to 2 short calls before a reply (3 on Max) when someone present has history with you. Not available on Lite. Memories start from the scene you turn it on.
+                    </p>
+                </section>
                 {/* Random event engines (Surprise / Encounter / World) — collapsed by default */}
                 <section className="bg-void border border-border">
                     <button

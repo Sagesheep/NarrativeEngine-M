@@ -3,6 +3,7 @@ import { Plus, Trash2, Copy } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { AIPreset, SamplingConfig, SlotThinking, ThinkingSlot } from '../../types';
 import { uid } from '../../utils/uid';
+import { StepModelsPanel } from './StepModelsPanel';
 import { SamplingPanel } from '../SamplingPanel';
 import { SLOT_THINKING_CHOICES, migratePresetSlotThinking } from '../../store/slices/slotThinking';
 
@@ -211,7 +212,39 @@ export function PresetsPanel() {
                                 ))}
                             </select>
                         </div>
+
+                        {([1, 2] as const).map(n => {
+                            const idKey = n === 1 ? 'customAI1ProviderId' : 'customAI2ProviderId';
+                            const nameKey = n === 1 ? 'customAI1Name' : 'customAI2Name';
+                            return (
+                                <div key={n}>
+                                    <label htmlFor={`custom-slot-${n}`} className="block text-[10px] text-text-dim uppercase tracking-wider mb-1">Custom slot {n} (used only by Step models)</label>
+                                    <input
+                                        aria-label={`Name for custom slot ${n}`}
+                                        value={activePreset[nameKey] ?? ''}
+                                        onChange={(e) => updatePreset(activePreset.id, { [nameKey]: e.target.value })}
+                                        placeholder="Name (optional)"
+                                        maxLength={40}
+                                        className="w-full mb-1 bg-void border border-border px-3 py-2 text-[16px] md:text-xs text-text-primary placeholder:text-text-dim/40 focus:border-terminal focus:outline-none"
+                                    />
+                                    <select
+                                        id={`custom-slot-${n}`}
+                                        value={activePreset[idKey] || ''}
+                                        onChange={(e) => updatePreset(activePreset.id, { [idKey]: e.target.value })}
+                                        className="w-full bg-surface border border-border px-3 py-3 md:py-2 text-[16px] md:text-sm text-text-primary focus:border-terminal focus:outline-none appearance-none"
+                                    >
+                                        <option value="">None</option>
+                                        {settings.providers.map(p => (
+                                            <option key={p.id} value={p.id}>{p.label || p.modelName || p.endpoint}</option>
+                                        ))}
+                                    </select>
+                                    <SlotThinkingPicker preset={activePreset} slot={n === 1 ? 'custom1' : 'custom2'} onChange={(slotThinking) => updatePreset(activePreset.id, { slotThinking })} />
+                                </div>
+                            );
+                        })}
                     </div>
+
+                    <StepModelsPanel preset={activePreset} />
 
                     <SamplingPanel
                         preset={activePreset}

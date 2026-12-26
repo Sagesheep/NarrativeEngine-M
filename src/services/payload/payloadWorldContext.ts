@@ -7,6 +7,7 @@ import { isFactActive, isAlwaysOn, recentWindowStart } from '../campaign-state/d
 import { renderSignatureKit } from '../npc/signatureKit';
 import { minifyLoreChunk, minifyNPC } from './contextMinifier';
 import type { NpcDetailLevel } from './contextRecommender';
+import { clipLine, npcFieldLimits, npcFieldScale, scaleNpcFields, NPC_FIELD_FLOORS, type NpcFieldLimits } from '../npc/npcFieldLimits';
 
 export function computeOpenThreads(chapters: ArchiveChapter[]): { text: string; chapterId: string }[] {
     const allUnresolved: { text: string; chapterId: string }[] = [];
@@ -134,13 +135,14 @@ function fieldTagMatches(
  * (wants.short[0] or drives fallback). Voice, boundaries, triggers, example
  * and drift live in the extended tier.
  */
-function buildCoreDirective(npc: NPCEntry, includeKit: boolean = true): string {
+function buildCoreDirective(npc: NPCEntry, includeKit: boolean = true, limits: NpcFieldLimits = NPC_FIELD_FLOORS, hasStance = false): string {
     const parts: string[] = [];
 
     // Canon characters come from the setting's source — the story model knows them.
     if (npc.canon === true) parts.push('CANON — stay true to source');
 
-    const affinityLabel = npc.pcRelation !== undefined
+    // An [NPC STANCES] entry says how they stand toward the player far better than one word.
+    const affinityLabel = npc.pcRelation !== undefined && !hasStance
         ? relationBand(npc.pcRelation)
         : undefined;
     if (affinityLabel) parts.push(`[Aff: ${affinityLabel}]`);
@@ -150,10 +152,9 @@ function buildCoreDirective(npc: NPCEntry, includeKit: boolean = true): string {
     }
 
     if (npc.wants?.short?.[0]) {
-        parts.push(`NOW: ${npc.wants.short[0].length > 40 ? npc.wants.short[0].substring(0, 40) + '…' : npc.wants.short[0]}`);
+        parts.push(`NOW: ${clipLine(npc.wants.short[0], limits.now)}`);
     } else if (npc.drives?.sceneWant) {
-        const sw = npc.drives.sceneWant;
-        parts.push(`NOW: ${sw.length > 40 ? sw.substring(0, 40) + '…' : sw}`);
+        parts.push(`NOW: ${clipLine(npc.drives.sceneWant, limits.now)}`);
     }
 
     // Signature Kit — the durable loadout rides here so scene filtering can never
@@ -210,6 +211,7 @@ function buildExtendedDirective(
     npc: NPCEntry,
     plannerTags: Set<SceneEventType> | null,
     detail: NpcDetail = FULL_DETAIL,
+    limits: NpcFieldLimits = NPC_FIELD_FLOORS,
 ): string {
     const parts: string[] = [];
     const full = detail.level === 'full';
@@ -218,22 +220,22 @@ function buildExtendedDirective(
     // untagged by default so they always inject (goals are usually important).
     // Brief NPCs keep only the core NOW goal.
     if (full && npc.wants?.long) {
-        parts.push(`GOAL: ${npc.wants.long.length > 80 ? npc.wants.long.substring(0, 80) + '…' : npc.wants.long}`);
+        parts.push(`GOAL: ${clipLine(npc.wants.long, limits.goal)}`);
     }
     if (full && npc.wants?.medium?.[0]) {
-        parts.push(`PURSUING: ${npc.wants.medium[0].length > 60 ? npc.wants.medium[0].substring(0, 60) + '…' : npc.wants.medium[0]}`);
+        parts.push(`PURSUING: ${clipLine(npc.wants.medium[0], limits.pursuing)}`);
     } else if (full && npc.drives && !npc.wants) {
         const driveParts: string[] = [];
-        if (npc.drives.sessionWant) driveParts.push(npc.drives.sessionWant.length > 80 ? npc.drives.sessionWant.substring(0, 80) + '…' : npc.drives.sessionWant);
-        if (npc.drives.coreWant) driveParts.push(npc.drives.coreWant.length > 80 ? npc.drives.coreWant.substring(0, 80) + '…' : npc.drives.coreWant);
+        if (npc.drives.sessionWant) driveParts.push(clipLine(npc.drives.sessionWant, limits.goal));
+        if (npc.drives.coreWant) driveParts.push(clipLine(npc.drives.coreWant, limits.goal));
         if (driveParts.length > 0) parts.push(`WANTS: ${driveParts.join(' ← ')}`);
     }
 
     if ((full || detail.present) && npc.hardBoundaries?.length && fieldTagMatches('hardBoundaries', npc.fieldTags, plannerTags)) {
-        parts.push(`WON'T: ${npc.hardBoundaries.map(b => b.length > 40 ? b.substring(0, 40) + '…' : b).join('; ')}`);
+        parts.push(`WON'T: ${npc.hardBoundaries.map(b => clipLine(b, limits.boundary)).join('; ')}`);
     }
     if (full && npc.softBoundaries?.length && fieldTagMatches('softBoundaries', npc.fieldTags, plannerTags)) {
-        parts.push(`RESENTS: ${npc.softBoundaries.map(b => b.length > 40 ? b.substring(0, 40) + '…' : b).join('; ')}`);
+        parts.push(`RESENTS: ${npc.softBoundaries.map(b => clipLine(b, limits.boundary)).join('; ')}`);
     }
 
     if (npc.behavioralTriggers?.length && fieldTagMatches('behavioralTriggers', npc.fieldTags, plannerTags)) {
@@ -241,20 +243,21 @@ function buildExtendedDirective(
             // Brief: only literal keyword hits. Reactions that matter without the
             // exact word are the recommender's cue to mark the NPC full instead.
             if (!full && !(t.keyword && detail.triggerScan.includes(t.keyword.toLowerCase().trim()))) continue;
-            parts.push(`ON "${t.keyword}": ${t.shift.length > 50 ? t.shift.substring(0, 50) + '…' : t.shift}`);
+            parts.push(`ON "${t.keyword}": ${clipLine(t.shift, limits.trigger)}`);
         }
     }
 
     if (npc.voice && fieldTagMatches('voice', npc.fieldTags, plannerTags)) {
-        parts.push(`Voice: ${npc.voice.length > 60 ? npc.voice.substring(0, 60) + '…' : npc.voice}`);
+        parts.push(`Voice: ${clipLine(npc.voice, limits.voice)}`);
     }
     if (full && npc.exampleOutput && fieldTagMatches('exampleOutput', npc.fieldTags, plannerTags)) {
-        parts.push(`Example: ${npc.exampleOutput.length > 80 ? npc.exampleOutput.substring(0, 80) + '…' : npc.exampleOutput}`);
+        parts.push(`Example: ${clipLine(npc.exampleOutput, limits.example)}`);
     }
 
     return parts.length > 0 ? parts.join(' | ') : '';
 }
 
+/** The player character has their own sheet, so they are never sent as an NPC. */
 function selectActiveNPCs(opts: {
     npcLedger: NPCEntry[];
     mode: NpcSelectMode;
@@ -395,6 +398,10 @@ export function assembleWorldBlocks(opts: {
     sealedChapters?: ArchiveChapter[];
     divergenceRegister?: DivergenceRegister;
     plannerEventTypes?: SceneEventType[];
+    /** Tokens reserved for the NPC block; full-detail NPCs' text scales to fill it. */
+    npcBudget?: number;
+    /** NPCs whose stance is sent separately this turn. */
+    stanceNpcIds?: ReadonlySet<string>;
     addTrace: (t: PayloadTrace) => void;
 }): WorldBlock[] {
     const {
@@ -414,6 +421,8 @@ export function assembleWorldBlocks(opts: {
         sealedChapters: sealedChaptersOverride,
         divergenceRegister,
         plannerEventTypes,
+        npcBudget,
+        stanceNpcIds,
         addTrace,
     } = opts;
 
@@ -452,7 +461,9 @@ export function assembleWorldBlocks(opts: {
             const indexMap = archiveIndex ? new Map(archiveIndex.map(e => [e.sceneId, e])) : new Map();
             const npcNameById = new Map((npcLedger ?? []).map(n => [n.id, n.name]));
 
-            const sceneSegments = filteredRecall.map(s => {
+            // One-line scenes go after the full ones, so the budget reaches far more of them.
+            const ordered = [...filteredRecall.filter(s => s.form !== 'short'), ...filteredRecall.filter(s => s.form === 'short')];
+            const sceneSegments = ordered.map(s => {
                 const idxEntry = indexMap.get(s.sceneId);
                 let header: string;
                 if (idxEntry?.npcsWitnessed && idxEntry.npcsWitnessed.length > 0) {
@@ -465,6 +476,7 @@ export function assembleWorldBlocks(opts: {
                 } else {
                     header = `[PAST SCENE]`;
                 }
+                if (s.form === 'short') return `${header.replace('[PAST SCENE', '[PAST SCENE, IN BRIEF')}\n${s.content}`;
                 const lines = [header];
                 if (idxEntry?.events && idxEntry.events.length > 0) {
                     const eventsText = renderSceneEvents(idxEntry.events);
@@ -506,29 +518,30 @@ export function assembleWorldBlocks(opts: {
     }
 
     if (relevantLore && relevantLore.length > 0) {
-        const grouped = new Map<string, string[]>();
-        for (const chunk of relevantLore) {
-            const cat = chunk.category || 'misc';
-            const catTitle = cat === 'faction' ? 'FACTIONS'
-                           : cat === 'character' ? 'CHARACTERS'
-                           : cat === 'location' ? 'LOCATIONS'
-                           : cat === 'power_system' || cat === 'rules' ? 'POWER SYSTEM & RULES'
-                           : cat === 'economy' ? 'ECONOMY'
-                           : cat === 'event' ? 'EVENTS'
-                           : cat === 'world_overview' ? 'OVERVIEW'
-                           : 'MISCELLANEOUS';
-            
-            if (!grouped.has(catTitle)) grouped.set(catTitle, []);
-            grouped.get(catTitle)!.push(minifyLoreChunk(chunk));
-        }
-
-        const sections: string[] = [];
-        for (const [title, chunks] of grouped.entries()) {
-            sections.push(`[${title}]\n` + chunks.join('\n'));
-        }
-
-        const text = `[WORLD LORE — RELEVANT SECTIONS]\n${sections.join('\n\n')}\n[END WORLD LORE]`;
-        worldBlocks.push({ source: 'RAG Lore', content: text, tokens: countTokens(text), reason: `RAG injected (${relevantLore.length} chunks, minified)` });
+        const loreTitle = (cat: string): string =>
+            cat === 'faction' ? 'FACTIONS'
+            : cat === 'character' ? 'CHARACTERS'
+            : cat === 'location' ? 'LOCATIONS'
+            : cat === 'power_system' || cat === 'rules' ? 'POWER SYSTEM & RULES'
+            : cat === 'economy' ? 'ECONOMY'
+            : cat === 'event' ? 'EVENTS'
+            : cat === 'world_overview' ? 'OVERVIEW'
+            : 'MISCELLANEOUS';
+        const loreEntries = relevantLore.map(chunk => ({ title: loreTitle(chunk.category || 'misc'), text: minifyLoreChunk(chunk) }));
+        // Rebuilt from however many leading entries fit, so a tight budget drops the
+        // least relevant lore instead of all of it.
+        const rewrapLore = (kept: string[]) => {
+            const grouped = new Map<string, string[]>();
+            kept.forEach((text, i) => {
+                const { title } = loreEntries[i];
+                grouped.set(title, [...(grouped.get(title) ?? []), text]);
+            });
+            const sections = [...grouped].map(([title, texts]) => `[${title}]\n${texts.join('\n')}`);
+            return `[WORLD LORE — RELEVANT SECTIONS]\n${sections.join('\n\n')}\n[END WORLD LORE]`;
+        };
+        const loreSegments = loreEntries.map(e => e.text);
+        const text = rewrapLore(loreSegments);
+        worldBlocks.push({ source: 'RAG Lore', content: text, tokens: countTokens(text), reason: `RAG injected (${relevantLore.length} chunks, minified)`, segments: loreSegments, rewrap: rewrapLore });
     } else if (context.loreRaw) {
         worldBlocks.push({ source: 'Raw Lore (Legacy)', content: context.loreRaw, tokens: countTokens(context.loreRaw), reason: 'Legacy fallback' });
     }
@@ -551,8 +564,9 @@ export function assembleWorldBlocks(opts: {
             : 'fallback';
         const scanHistory = history.slice(-10).map(m => m.content || '').join(' ') + ' ' + userMessage;
 
+        const npcs = npcLedger.filter(n => !n.isPC);
         let activeNPCs = selectActiveNPCs({
-            npcLedger,
+            npcLedger: npcs,
             mode,
             recommendedNames: npcStrategy?.recommendedNames,
             loreHeadersSet,
@@ -560,36 +574,41 @@ export function assembleWorldBlocks(opts: {
         });
 
         activeNPCs = capActiveNPCs(activeNPCs, onStageNpcIds);
-        activeNPCs = mergeSemanticRecall(activeNPCs, npcStrategy?.semanticallyRecalledNpcIds, npcLedger);
+        activeNPCs = mergeSemanticRecall(activeNPCs, npcStrategy?.semanticallyRecalledNpcIds, npcs);
         if (activeNPCs.length > 0) {
             const onStageSet = new Set(onStageNpcIds ?? []);
             activeNPCs = orderActiveNPCs(activeNPCs, onStageSet);
             const plannerTags = plannerEventTypes && plannerEventTypes.length > 0
                 ? new Set(plannerEventTypes)
                 : null;
-            const npcSegments: { npcId: string; content: string; tokens: number }[] = [];
             const detailLevels = npcStrategy?.detailLevels;
             // Brief-tier trigger matching looks at the latest exchange + this input only.
             const triggerScan = (history.slice(-2).map(m => m.content || '').join(' ') + ' ' + userMessage).toLowerCase();
             const levelLog: string[] = [];
+            const innerTraces: PayloadTrace[] = [];
 
+            const renderNpcs = (fullLimits: NpcFieldLimits): { npcId: string; content: string; tokens: number }[] => {
+            const npcSegments: { npcId: string; content: string; tokens: number }[] = [];
+            levelLog.length = 0;
+            innerTraces.length = 0;
             for (const npc of activeNPCs) {
                 const offStage = onStageSet.size > 0 && !onStageSet.has(npc.id);
                 const level = resolveNpcDetailLevel(npc.id, detailLevels, !offStage);
                 const detail: NpcDetail = { level, present: !offStage, triggerScan };
                 const full = level === 'full';
+                const limits = full ? fullLimits : NPC_FIELD_FLOORS;
                 levelLog.push(`${npc.name}:${level}${offStage ? '' : '@present'}`);
 
                 // Core tier — always injected (kit dropped only for brief + absent).
                 // Full detail sends wants.long as GOAL in the extended tier; don't repeat goals.
-                const coreParts: string[] = [minifyNPC(npc, offStage, full && Boolean(npc.wants?.long))];
-                const coreDirective = buildCoreDirective(npc, full || !offStage);
+                const coreParts: string[] = [minifyNPC(npc, offStage, full && Boolean(npc.wants?.long), limits)];
+                const coreDirective = buildCoreDirective(npc, full || !offStage, limits, stanceNpcIds?.has(npc.id));
                 if (coreDirective) coreParts.push(coreDirective);
                 const coreLine = coreParts.join(' | ');
 
                 // Extended tier — scene-tagged and detail-level gated.
                 const extParts: string[] = [];
-                const extDirective = buildExtendedDirective(npc, plannerTags, detail);
+                const extDirective = buildExtendedDirective(npc, plannerTags, detail, limits);
                 if (extDirective) extParts.push(extDirective);
                 const drift = full ? buildDriftAlert(npc) : null;
                 if (drift && fieldTagMatches('drift', npc.fieldTags, plannerTags)) extParts.push(drift);
@@ -599,7 +618,7 @@ export function assembleWorldBlocks(opts: {
                         if (ch.npcInnerState && ch.npcInnerState[npc.name]) {
                             const innerNote = ch.npcInnerState[npc.name];
                             extParts.push(`Inner: ${innerNote}`);
-                            addTrace({
+                            innerTraces.push({
                                 source: `NPC Inner State: ${npc.name}`,
                                 classification: 'world_context',
                                 tokens: countTokens(innerNote),
@@ -616,6 +635,8 @@ export function assembleWorldBlocks(opts: {
                 const fullLine = extLine ? `${coreLine} | ${extLine}` : coreLine;
                 npcSegments.push({ npcId: npc.id, content: fullLine, tokens: countTokens(fullLine) });
             }
+            return npcSegments;
+            };
 
             // On-stage NPC↔NPC relations as words (sparse, directed). Only edges between NPCs
             // both present this scene reach the LLM — the graph's total size never matters here.
@@ -636,13 +657,26 @@ export function assembleWorldBlocks(opts: {
                 ? `\n[ON-STAGE RELATIONS]\n${relationLines.join('\n')}`
                 : '';
 
-            const npcText = `[ACTIVE NPC CONTEXT]\n${npcSegments.map(s => s.content).join('\n')}${relationBlock}\n[END NPC CONTEXT]`;
+            const wrapNpcs = (kept: string[]) =>
+                `[ACTIVE NPC CONTEXT]\n${kept.join('\n')}${relationBlock}\n[END NPC CONTEXT]`;
+
+            // Spend the NPC budget on longer text, but never so much that a character
+            // who fits at the short lengths would be trimmed out of the block.
+            let npcSegments = renderNpcs(npcFieldLimits(npcBudget ?? 0, activeNPCs.length));
+            if (npcBudget) {
+                let scale = npcFieldScale(npcBudget, activeNPCs.length);
+                for (let used = countTokens(wrapNpcs(npcSegments.map(x => x.content))); used > npcBudget && scale > 1; used = countTokens(wrapNpcs(npcSegments.map(x => x.content)))) {
+                    scale = Math.max(1, Math.min(scale - 0.25, scale * (npcBudget / used)));
+                    npcSegments = renderNpcs(scaleNpcFields(scale));
+                }
+            }
+            innerTraces.forEach(addTrace);
+
+            const npcText = wrapNpcs(npcSegments.map(s => s.content));
             // Each NPC is a segment so trimWorldBlocks can partially trim (drop
             // the lowest-priority NPCs first) instead of all-or-nothing dropping
             // the whole block. The rewrap fn rebuilds the block from kept segments.
             const npcSegStrings = npcSegments.map(s => s.content);
-            const npcRewrap = (kept: string[]) =>
-                `[ACTIVE NPC CONTEXT]\n${kept.join('\n')}${relationBlock}\n[END NPC CONTEXT]`;
             worldBlocks.push({
                 source: 'Active NPCs',
                 content: npcText,
@@ -650,7 +684,7 @@ export function assembleWorldBlocks(opts: {
                 reason: `NPCs detected in context (${activeNPCs.length}, tiered core+extended; ${detailLevels ? levelLog.join(', ') : 'all full — no recommender detail'})`,
                 npcIds: activeNPCs.map(n => n.id),
                 segments: npcSegStrings,
-                rewrap: npcRewrap,
+                rewrap: wrapNpcs,
             });
         }
     }
@@ -700,12 +734,15 @@ export function assembleWorldBlocks(opts: {
                 const whoStr = who ? ` (known to: ${who})` : '';
                 return `• ${e.text}${whoStr} [#${e.sceneRef}]`;
             });
-            const content = `[FACTS KNOWN TO ON-STAGE CHARACTERS]\n${lines.join('\n')}\n[END FACTS KNOWN TO ON-STAGE CHARACTERS]`;
+            const rewrapFacts = (kept: string[]) => `[FACTS KNOWN TO ON-STAGE CHARACTERS]\n${kept.join('\n')}\n[END FACTS KNOWN TO ON-STAGE CHARACTERS]`;
+            const content = rewrapFacts(lines);
             worldBlocks.push({
                 source: 'Scoped Knowledge',
                 content,
                 tokens: countTokens(content),
                 reason: `Per-fact knowledge bounded to present cast (${scoped.length})`,
+                segments: lines,
+                rewrap: rewrapFacts,
             });
         }
     }
@@ -762,7 +799,7 @@ export function trimWorldBlocks(
                 worldContent += (worldContent ? '\n\n' : '') + content;
                 currentWorldTokens += tokens;
                 const dropped = block.segments.length - kept.length;
-                console.warn(`[Payload] ${block.source} truncated to fit world budget: kept ${kept.length}/${block.segments.length} scenes, dropped ${dropped}`);
+                console.warn(`[Payload] ${block.source} truncated to fit world budget: kept ${kept.length}/${block.segments.length} items, dropped ${dropped}`);
                 addTrace({ source: block.source, classification: 'world_context', tokens, reason: `${block.reason} (truncated: kept ${kept.length}/${block.segments.length})`, included: true, position: 'system_dynamic', preview: content });
                 continue;
             }

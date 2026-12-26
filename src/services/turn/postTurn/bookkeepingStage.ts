@@ -6,6 +6,7 @@ import type { NPCEntry } from '../../../types';
 import type { TurnState, TurnCallbacks } from '../turnTypes';
 import { tierAllows } from '../aiTier';
 import { scanCharacterProfileWithPcState, scanInventory } from '../../campaign-state';
+import { scanPlaces } from './locationStage';
 import { backgroundQueue } from '../../infrastructure';
 import {
     isFactMaintenanceEligible, resolvePcStateUpdate, buildPcStateSection, hasPcFactCue, withCommittedReply,
@@ -58,6 +59,11 @@ export function runBookkeepingScans(
             if (writeProfile) callbacks.updateContext({ characterProfile: profile, characterProfileLastScene: sceneId });
             if (pc) applyPcFactPatch(pc, resolvePcStateUpdate(pcStateUpdate, pc, allMsgs), callbacks);
         }).catch((e) => console.warn('[TurnPostProcess] Profile scan failed:', e));
+    }
+    const cid = state.activeCampaignId;
+    if (intervalDue && cid && tierAllows(tier, 'locationScan')) {
+        backgroundQueue.push('Location-Scan', () => scanPlaces(cid, allMsgs, bkProvider))
+            .catch((e) => console.warn('[TurnPostProcess] Location scan failed:', e));
     }
     if (intervalDue && tierAllows(state.settings.aiTier, 'inventoryScan')) {
         backgroundQueue.push('Inventory-Scan', async () => {

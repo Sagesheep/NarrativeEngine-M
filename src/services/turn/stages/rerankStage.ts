@@ -3,12 +3,12 @@ import type { SemanticCandidates } from './retrievalTypes';
 import { rerankCandidates, type RerankCandidate } from '../../payload';
 import { tierAllows } from '../aiTier';
 
-/** What the reranker sees of a scene: what happened (event tags), who was there, and
+/** What the reranker sees of a scene: what happened (its definition, else event tags), who was there, and
  *  the player's line. The player's line + 5 keywords alone was too thin to judge
  *  relevance (port of mainApp's sceneRerankSummary). */
 export function sceneRerankSummary(entry: ArchiveIndexEntry, npcNameById: ReadonlyMap<string, string>): string {
     const events = (entry.events ?? []).map(e => e.text).filter(Boolean).slice(0, 3);
-    const what = events.length > 0 ? events.join('; ') : entry.keywords.slice(0, 5).join(', ');
+    const what = entry.definition?.trim() || (events.length > 0 ? events.join('; ') : entry.keywords.slice(0, 5).join(', '));
     const witnessed = (entry.npcsWitnessed ?? []).map(id => npcNameById.get(id)).filter((n): n is string => !!n);
     const who = (witnessed.length > 0 ? witnessed : entry.npcsMentioned ?? []).slice(0, 6).join(', ');
     return [what, who ? `present: ${who}` : '', `player: ${entry.userSnippet}`].filter(Boolean).join(' | ');

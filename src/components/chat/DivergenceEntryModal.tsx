@@ -56,7 +56,7 @@ export function DivergenceEntryModal({ onAdd, onClose, provider, chapterId = 'ma
                 DELIM,
                 `Player text: "${freeText}"`,
             );
-            const raw = await llmCall(provider, prompt, { priority: 'low', maxTokens: 200 });
+            const raw = await llmCall(provider, prompt, { priority: 'low', maxTokens: 200, trackingLabel: 'fact-edit' });
             const jsonStr = extractJson(raw);
             const result = JSON.parse(jsonStr);
             if (result.text) setText(result.text);

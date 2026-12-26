@@ -26,9 +26,9 @@ function preset(over: Partial<AIPreset> = {}): AIPreset {
 const MSGS = [{ role: 'user', content: 'hi' }];
 
 describe('slot thinking — migration', () => {
-    it('story slot inherits the story provider level; every other slot starts at off', () => {
+    it('story slot inherits the story provider level; helper slots start at off', () => {
         const out = migrateSettings({ settings: { providers: [flash], presets: [preset()], activePresetId: 'pr' } });
-        expect(out.presets[0].slotThinking).toEqual({ story: 'medium', summarizer: 'off', utility: 'off', auxiliary: 'off' });
+        expect(out.presets[0].slotThinking).toEqual({ story: 'medium', summarizer: 'off', utility: 'off', auxiliary: 'off', custom1: 'default', custom2: 'default' });
         // The deprecated provider value is kept, not deleted.
         expect(out.providers[0].thinkingEffort).toBe('medium');
     });
@@ -41,7 +41,7 @@ describe('slot thinking — migration', () => {
     it('never overwrites a level already set, and running it again changes nothing', () => {
         const existing = preset({ slotThinking: { story: 'low', utility: 'high' } });
         const once = migratePresetSlotThinking(existing, [flash]);
-        expect(once.slotThinking).toEqual({ story: 'low', utility: 'high', summarizer: 'off', auxiliary: 'off' });
+        expect(once.slotThinking).toEqual({ story: 'low', utility: 'high', summarizer: 'off', auxiliary: 'off', custom1: 'default', custom2: 'default' });
         expect(migratePresetSlotThinking(once, [flash])).toBe(once);
 
         const reloaded = migrateSettings({ settings: { providers: [flash], presets: [once], activePresetId: 'pr' } });
@@ -131,6 +131,6 @@ describe('slot thinking — presets screen', () => {
         fireEvent.change(screen.getByTestId('slot-thinking-story'), { target: { value: 'default' } });
         fireEvent.change(screen.getByTestId('slot-thinking-utility'), { target: { value: 'low' } });
         const saved = useAppStore.getState().settings.presets[0].slotThinking;
-        expect(saved).toEqual({ story: 'default', summarizer: 'off', utility: 'low', auxiliary: 'off' });
+        expect(saved).toEqual({ story: 'default', summarizer: 'off', utility: 'low', auxiliary: 'off', custom1: 'default', custom2: 'default' });
     });
 });

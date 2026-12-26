@@ -103,6 +103,7 @@ export async function enrichLoreKeywords(
                 temperature: 0.1,
                 priority: 'normal',
                 maxTokens: 1400,
+                trackingLabel: 'lore-keywords',
             });
             const result = parseEnrichmentResponse(raw);
 

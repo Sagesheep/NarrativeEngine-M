@@ -105,7 +105,7 @@ export async function generateChapterSummary(
             promptTokens: countTokens(prompt)
         });
 
-        const output = await llmCall(provider, prompt);
+        const output = await llmCall(provider, prompt, { trackingLabel: 'chapter-summary' });
         const result = parseChapterSummaryOutput(output);
 
         if (result) {

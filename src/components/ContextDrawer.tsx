@@ -11,6 +11,8 @@ import { BookkeepingTab } from './context-drawer/BookkeepingTab';
 import { ResolvedStatePanel } from './context-drawer/ResolvedStatePanel';
 import { MemoryTab } from './context-drawer/MemoryTab';
 import { GalleryTab } from './context-drawer/GalleryTab';
+import { PromptsTab } from './context-drawer/PromptsTab';
+import { PlacesTab } from './context-drawer/PlacesTab';
 import { NotesTab } from './context-drawer/NotesTab';
 import { CONTEXT_TABS } from './context-drawer/contextTabs';
 
@@ -69,6 +71,8 @@ export function ContextDrawer() {
       {activeTab === 'sys' && <RulesTab onOpenManager={() => setActiveTab('rules-mgr')} />}
       {activeTab === 'rules-mgr' && <RulesManagerTab onBack={() => setActiveTab('sys')} />}
       {activeTab === 'world' && <LoreTab />}
+      {activeTab === 'prompts' && <PromptsTab />}
+      {activeTab === 'places' && <PlacesTab />}
       {activeTab === 'mem' && <MemoryTab />}
       {activeTab === 'eng' && <EnginesTab />}
       {activeTab === 'gallery' && <GalleryTab />}

@@ -137,7 +137,7 @@ If nothing changed, return the current profile as-is (with superseded flags pres
     );
 
     try {
-        const result = await llmCall(provider, prompt, { priority: 'low', maxTokens: 4096 });
+        const result = await llmCall(provider, prompt, { priority: 'low', maxTokens: 4096, trackingLabel: 'profile-scan' });
 
         let clean = result.replace(/<think[\s\S]*?<\/think>/gi, '');
         const mdMatch = clean.match(/```(?:json)?\s*([\s\S]*?)```/i);

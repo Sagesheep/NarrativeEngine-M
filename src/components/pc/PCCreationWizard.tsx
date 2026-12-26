@@ -96,7 +96,7 @@ export function PCCreationWizard({ onComplete, onCancel }: {
             const question = CREATION_QUESTIONS.find(q => q.id === questionId);
             if (!question) return;
             const prompt = `Based on the following world lore, suggest a brief answer for: "${question.prompt}"\n\nWorld Lore:\n${loreContext || 'No lore available.'}\n\nProvide just the answer text, nothing else. Keep it to 1-2 sentences.`;
-            const result = await llmCall(auxProvider, prompt, { priority: 'low' });
+            const result = await llmCall(auxProvider, prompt, { priority: 'low', trackingLabel: 'pc-create' });
             if (result) {
                 setAnswers(prev => ({ ...prev, [questionId]: (prev[questionId] || '') + result.trim() }));
             }
@@ -115,7 +115,7 @@ export function PCCreationWizard({ onComplete, onCancel }: {
             const loreContext = loreChunks.slice(0, 5).map(c => c.content).join('\n\n');
             const concept = answers.concept || answers.name || 'A mysterious wanderer';
             const prompt = `Create a brief character concept for a player character named "${answers.name || 'Unknown'}" with archetype "${answers.archetype || 'skirmisher'}". ${concept ? `Concept: ${concept}.` : ''}\n\nWorld context:\n${loreContext || 'A fantasy world.'}\n\nRespond with just the description text (2-3 sentences each) for: concept, voice, and drives.`;
-            const result = await llmCall(auxProvider, prompt, { priority: 'low' });
+            const result = await llmCall(auxProvider, prompt, { priority: 'low', trackingLabel: 'pc-create' });
             if (result) {
                 const lines = result.trim().split('\n').filter(Boolean);
                 if (!answers.concept && lines[0]) setAnswers(prev => ({ ...prev, concept: lines[0] }));

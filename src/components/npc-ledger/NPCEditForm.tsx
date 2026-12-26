@@ -4,6 +4,7 @@ import type { NPCEntry, NPCBehavioralTrigger, NPCSignatureKit, DivergenceCategor
 import { KIT_MAX_ENTRIES, KIT_ENTRY_MAXLEN, KIT_ELEMENT_MAXLEN } from '../../services/npc/signatureKit';
 import { CATEGORY_LABELS } from '../../services/campaign-state';
 import { useAppStore } from '../../store/useAppStore';
+import { RelationshipMemories } from './RelationshipMemories';
 import { NPCPortraitSection } from './NPCPortraitSection';
 import { TRAIT_NAMES, TRAIT_VOCAB } from '../../services/npc/agencyPools';
 import { hexBand, relationBand } from '../../services/npc/agencyBands';
@@ -843,6 +844,10 @@ export function NPCEditForm({
                         </span>
                     </label>
                 </div>
+
+                {selectedId && !isEditing && !form.isPC && (
+                    <RelationshipMemories key={selectedId} npcId={selectedId} npcName={form.name || 'They'} />
+                )}
 
                 {selectedId && !isEditing && (() => {
                     const events = divergenceEntries ?? [];

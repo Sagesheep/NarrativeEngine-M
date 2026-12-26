@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
-import { MoreHorizontal, Zap, Pin, OctagonAlert, Waypoints } from 'lucide-react';
+import { MoreHorizontal, Zap, Pin, OctagonAlert, Waypoints, MessageCircleQuestion } from 'lucide-react';
 import { AbsoluteCommandSheet } from './AbsoluteCommandSheet';
+import { AskGmSheet } from './AskGmSheet';
 import { ArcCreatorSheet } from './ArcCreatorSheet';
 import { useAppStore } from '../../store/useAppStore';
 
@@ -15,6 +16,9 @@ export function ActionSpeedDial({ onTrim, pinnedCount, onOpenPins, trimDisabled 
     const [open, setOpen] = useState(false);
     const [absoluteOpen, setAbsoluteOpen] = useState(false);
     const [arcOpen, setArcOpen] = useState(false);
+    const [askOpen, setAskOpen] = useState(false);
+    const campaignId = useAppStore(s => s.activeCampaignId);
+    const noteArmed = useAppStore(s => !!campaignId && s.armedAskGmNote?.campaignId === campaignId);
     const absoluteArmed = useAppStore(s => s.armedAbsoluteCommand !== null);
     const armedArcHook = useAppStore(s => s.armedArcHook);
     const isStreaming = useAppStore(s => s.pipelinePhase !== 'idle');
@@ -45,6 +49,8 @@ export function ActionSpeedDial({ onTrim, pinnedCount, onOpenPins, trimDisabled 
                     <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-danger animate-pulse" aria-label="Absolute command armed" />
                 ) : armedArcHook ? (
                     <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-amber-500 animate-pulse" aria-label="Event armed" />
+                ) : noteArmed ? (
+                    <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-terminal animate-pulse" aria-label="Ask GM note ready" />
                 ) : null}
             </button>
             {open && (
@@ -55,6 +61,13 @@ export function ActionSpeedDial({ onTrim, pinnedCount, onOpenPins, trimDisabled 
                         className="shrink-0 flex items-center gap-1.5 bg-void border border-terminal/30 text-terminal text-[10px] uppercase tracking-wider px-3 py-1.5 min-h-[40px] rounded transition-all disabled:opacity-40 whitespace-nowrap"
                     >
                         <Zap size={13} /> TRIM
+                    </button>
+                    <button
+                        onClick={() => { setAskOpen(true); setOpen(false); }}
+                        disabled={!campaignId}
+                        className="shrink-0 flex items-center gap-1.5 bg-void border border-terminal/30 text-terminal text-[10px] uppercase tracking-wider px-3 py-1.5 min-h-[40px] rounded transition-all disabled:opacity-40 whitespace-nowrap"
+                    >
+                        <MessageCircleQuestion size={13} /> {noteArmed ? 'NOTE READY' : 'ASK GM'}
                     </button>
                     <button
                         onClick={() => { setArcOpen(true); setOpen(false); }}
@@ -92,6 +105,7 @@ export function ActionSpeedDial({ onTrim, pinnedCount, onOpenPins, trimDisabled 
                 </div>
             )}
             <AbsoluteCommandSheet open={absoluteOpen} onClose={() => setAbsoluteOpen(false)} />
+            {campaignId && <AskGmSheet key={campaignId} campaignId={campaignId} open={askOpen} onClose={() => setAskOpen(false)} />}
             <ArcCreatorSheet open={arcOpen} onClose={() => setArcOpen(false)} />
         </div>
     );

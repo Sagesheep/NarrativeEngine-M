@@ -70,7 +70,7 @@ or, for a canon character:
         `[RECENT SCENE]\n${recentHistory}\n[END SCENE]`,
     );
     try {
-        const parsed = await llmParseJson<Record<string, unknown>>(provider, prompt, 'NPC Propose');
+        const parsed = await llmParseJson<Record<string, unknown>>(provider, prompt, 'NPC Propose', 'npc-create');
         if (!parsed) return fallback;
         const candidateGroups = Array.isArray(parsed.candidateGroups)
             ? (parsed.candidateGroups as unknown[]).map(g => String(g).toLowerCase().trim()).filter(Boolean)
@@ -163,7 +163,7 @@ export async function generateNPCProfile(
             hexBandLine, looksTier, voiceDirective, canon,
         });
 
-        const parsed = await llmParseJson<Record<string, unknown>>(provider, renderPrompt, 'NPC Generator');
+        const parsed = await llmParseJson<Record<string, unknown>>(provider, renderPrompt, 'NPC Generator', 'npc-create');
 
         if (parsed) {
             let finalParsed = parsed;
@@ -173,7 +173,7 @@ export async function generateNPCProfile(
             if (existingLedger && existingLedger.length > 0 && checkNameCollision(resolvedName, resolvedAliases, existingLedger)) {
                 console.warn(`[NPC Generator] Name collision detected: "${resolvedName}". Re-prompting for disambiguation.`);
                 const retryPrompt = joinPromptSections(renderPrompt, `Name "${resolvedName}" is already used by an existing NPC. Pick a different name and re-emit the JSON.`);
-                const retryParsed = await llmParseJson<Record<string, unknown>>(provider, retryPrompt, 'NPC Generator (name retry)');
+                const retryParsed = await llmParseJson<Record<string, unknown>>(provider, retryPrompt, 'NPC Generator (name retry)', 'npc-create');
                 if (retryParsed && !checkNameCollision((retryParsed.name as string) || resolvedName, (retryParsed.aliases as string) || '', existingLedger)) {
                     finalParsed = retryParsed;
                     console.log(`[NPC Generator] Name disambiguated to: "${(retryParsed.name as string) || resolvedName}"`);

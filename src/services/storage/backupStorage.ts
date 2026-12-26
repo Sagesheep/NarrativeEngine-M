@@ -1,4 +1,5 @@
 import type { ArchiveBook, ArchiveChapter, ArchiveIndexEntry, SemanticFact, TimelineEvent, BackupMeta, BackupCreateResult } from '../../types';
+import { relationshipStorage, type RelationshipMemories } from './relationshipStorage';
 import { getList, setList, k, computeHash, type SceneRecord } from './_helpers';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 
@@ -10,6 +11,8 @@ export type BackupData = {
     books?: ArchiveBook[];
     facts: SemanticFact[];
     timeline: TimelineEvent[];
+    /** Absent in backups made before relationship memory existed. */
+    relationships?: RelationshipMemories;
     chatState: unknown;
 };
 
@@ -26,9 +29,10 @@ export const backupStorage = {
         const books = await getList<ArchiveBook>(k(cid, 'books'));
         const facts = await getList<SemanticFact>(k(cid, 'facts'));
         const timeline = await getList<TimelineEvent>(k(cid, 'timeline'));
+        const relationships = await relationshipStorage.get(cid);
         const chatState = await idbGet(`state_${cid}`);
 
-        const hash = computeHash(JSON.stringify({ scenes, index, chapters, books, facts, timeline, chatState }));
+        const hash = computeHash(JSON.stringify({ scenes, index, chapters, books, facts, timeline, relationships, chatState }));
         const backups = await getList<{ timestamp: number; meta: BackupMeta; data: BackupData }>(k(cid, 'backups'));
 
         if (opts.isAuto) {
@@ -49,7 +53,7 @@ export const backupStorage = {
             campaignName: '',
         };
 
-        backups.push({ timestamp: now, meta, data: { scenes, index, chapters, books, facts, timeline, chatState } });
+        backups.push({ timestamp: now, meta, data: { scenes, index, chapters, books, facts, timeline, relationships, chatState } });
 
         if (opts.isAuto) {
             const autoBackups = backups.filter(isPrunable).sort((a, b) => b.timestamp - a.timestamp);
@@ -93,6 +97,7 @@ export const backupStorage = {
         if (d.books) await setList(k(cid, 'books'), d.books);
         if (d.facts) await setList(k(cid, 'facts'), d.facts);
         if (d.timeline) await setList(k(cid, 'timeline'), d.timeline);
+        if (d.relationships) await relationshipStorage.set(cid, d.relationships);
         if (d.chatState) await idbSet(`state_${cid}`, d.chatState);
 
         return { ok: true };

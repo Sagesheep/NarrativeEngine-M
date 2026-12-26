@@ -76,7 +76,7 @@ Each arc must:
         `Active NPCs with pressure:\n${activeNPCs.length > 0 ? activeNPCs.map(n => `- ${n.name} (${n.role}): ignored=${n.ignoredPressure}, engaged=${n.engagedPressure}`).join('\n') : '(none)'}`,
     );
 
-    const raw = await llmCall(provider, prompt, { maxTokens: 4000, thinkingEffort: 'low' });
+    const raw = await llmCall(provider, prompt, { maxTokens: 4000, thinkingEffort: 'low', trackingLabel: 'troublemaker' });
 
     try {
         const match = raw.match(/\[[\s\S]*\]/);

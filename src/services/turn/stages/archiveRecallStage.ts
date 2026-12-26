@@ -2,9 +2,10 @@ import type { ArchiveChapter, ArchiveScene, ChatMessage } from '../../../types';
 import type { SearchHit } from '../../embedding/vectorSearch';
 import type { TurnState, UtilityLLM } from '../turnTypes';
 import type { PlannerResult } from './plannerStage';
-import { recallArchiveScenes, retrieveArchiveMemory, fetchArchiveScenes, recallWithChapterFunnel } from '../../archive';
+import { retrieveArchiveMemory, fetchArchiveScenes, fetchRecallScenes, recallShortForm, recallWithChapterFunnel } from '../../archive';
 import { getDivergenceSceneIds, EMPTY_REGISTER } from '../../campaign-state';
 import { countTokens } from '../../infrastructure';
+import { applyRecallPicks, runRecallPicker, PICKER_CANDIDATES } from '../../archive/recallPicker';
 import { tierAllows } from '../aiTier';
 
 // How long to wait for the chapter funnel before falling back to flat recall.
@@ -12,6 +13,16 @@ import { tierAllows } from '../aiTier';
 // spending) and flat recall runs instead — never a turn with zero archive
 // memory (AUDIT F1).
 const FUNNEL_RACE_TIMEOUT_MS = 5000;
+
+/** Scenes to recall once they have one-line definitions: past the first, each costs ~50 tokens. */
+const MAX_RECALL_WITH_SHORT_LINES = 8;
+
+/** Scenes whose text the writer still sees in the chat history, by their scene markers. */
+export function scenesInHistory(messages: readonly ChatMessage[], condensedUpToIndex: number | undefined): Set<string> {
+    return new Set(messages.slice((condensedUpToIndex ?? -1) + 1)
+        .filter(m => m.name === 'scene-marker')
+        .map(m => m.content.replace(/^Scene\s+/, '').trim()));
+}
 
 /**
  * Archive recall: chapter funnel (raced against a timeout) → flat-recall fallback
@@ -50,11 +61,27 @@ export async function archiveRecallStage(params: {
     // (on both timeout and error) and as the no-funnel path. Divergence-scene
     // forcing and planner filters are applied here.
     const semanticForRecall = semanticArchiveHits.length > 0 ? semanticArchiveHits : semanticArchiveIds;
-    const flatRecallFallback = (): Promise<ArchiveScene[]> =>
-        recallArchiveScenes(
-            activeCampaignId!, archiveIndex, finalInput, messages, archiveRecallBudget, npcLedger, semanticFacts,
-            semanticForRecall, getDivergenceSceneIds(state.divergenceRegister ?? EMPTY_REGISTER), undefined, plannerFilters
-        ).then(scenes => scenes || []);
+    const divergenceIds = getDivergenceSceneIds(state.divergenceRegister ?? EMPTY_REGISTER);
+    const inHistory = scenesInHistory(messages, state.condenser?.condensedUpToIndex);
+    const search = (maxScenes?: number) => retrieveArchiveMemory(
+        archiveIndex, finalInput, messages, npcLedger, maxScenes, semanticFacts, undefined, semanticForRecall, divergenceIds, plannerFilters, inHistory,
+    );
+    const flatRecallFallback = async (): Promise<ArchiveScene[]> => {
+        let ids = search(archiveIndex.some(e => recallShortForm(e)) ? MAX_RECALL_WITH_SHORT_LINES : undefined);
+        const picker = utilityLLM.endpoint();
+        if (ids.length > 0 && picker?.endpoint && tierAllows(settings.aiTier, 'recallPicker')) {
+            const byId = new Map(archiveIndex.map(e => [e.sceneId, e]));
+            const candidates = search(PICKER_CANDIDATES).flatMap(sceneId => {
+                const line = recallShortForm(byId.get(sceneId));
+                return line ? [{ sceneId, line }] : [];
+            });
+            const lastReply = [...messages].reverse().find(m => m.role === 'assistant')?.content ?? '';
+            const picks = candidates.length < 2 ? null
+                : await runRecallPicker({ userMessage: finalInput, lastReply, candidates, provider: picker });
+            if (picks) ids = applyRecallPicks(ids, picks);
+        }
+        return fetchRecallScenes(activeCampaignId!, ids, archiveRecallBudget, archiveIndex);
+    };
 
     if (tierAllows(settings.aiTier, 'archiveFunnel') && chapters.length > 0 && activeCampaignId) {
         const funnelAbort = new AbortController();
@@ -63,7 +90,7 @@ export async function archiveRecallStage(params: {
             if (!utilityEndpoint) throw new Error('No utility endpoint');
             const funnelPromise = recallWithChapterFunnel(
                 activeCampaignId, chapters, archiveIndex, finalInput, messages, npcLedger, semanticFacts, archiveRecallBudget, utilityEndpoint, undefined, semanticForRecall, funnelAbort.signal,
-                getDivergenceSceneIds(state.divergenceRegister ?? EMPTY_REGISTER), plannerFilters, state.books,
+                divergenceIds, plannerFilters, state.books,
                 { pinnedBookIds: pinnedBooks.map(b => b.bookId), plannerBookIds },
             );
             let fallbackTimeoutId: ReturnType<typeof setTimeout>;
@@ -127,7 +154,7 @@ export async function archiveRecallStage(params: {
                 const scoredIds = retrieveArchiveMemory(
                     archiveIndex, finalInput, messages, npcLedger,
                     undefined, semanticFacts, pinnedRanges, semanticArchiveHits.length > 0 ? semanticArchiveHits : semanticArchiveIds,
-                    getDivergenceSceneIds(state.divergenceRegister ?? EMPTY_REGISTER), plannerFilters
+                    divergenceIds, plannerFilters, inHistory
                 ).filter(id => !alreadyCoveredIds.has(id));
 
                 if (scoredIds.length > 0) {

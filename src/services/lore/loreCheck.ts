@@ -129,6 +129,7 @@ export async function runLoreCheck(input: LoreCheckInput): Promise<LoreCheckResu
     const raw = await llmCall(utilityEndpoint, prompt, {
         temperature: 0.1,
         maxTokens: 16384,
+        trackingLabel: 'lore-check',
         priority: 'high',
         signal,
     });
@@ -157,6 +158,7 @@ export async function runDirectRewrite(input: DirectRewriteInput): Promise<LoreC
     const raw = await llmCall(utilityEndpoint, prompt, {
         temperature: 0.3,
         maxTokens: 4096,
+        trackingLabel: 'lore-rewrite',
         priority: 'high',
         signal,
     });

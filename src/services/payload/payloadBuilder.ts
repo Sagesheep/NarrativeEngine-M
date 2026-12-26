@@ -1,4 +1,4 @@
-import type { AppSettings, ChatMessage, GameContext, LoreChunk, NPCEntry, ArchiveScene, PayloadTrace, DivergenceRegister, ArchiveChapter, ArchiveBook, ArchiveIndexEntry, PinnedExcerpt, SceneEventType } from '../../types';
+import type { AppSettings, ChatMessage, GameContext, LoreChunk, NPCEntry, ArchiveScene, PayloadTrace, DivergenceRegister, ArchiveChapter, ArchiveBook, ArchiveIndexEntry, PinnedExcerpt, RelationshipStance, SceneEventType } from '../../types';
 import { CORE_FLOOR_TRAITS } from '../../types';
 import type { OpenAIMessage } from '../llm/llmService';
 import { countTokens } from '../infrastructure';
@@ -7,11 +7,14 @@ import { buildStablePreamble, buildDivergenceBlock, divergenceCapFor, isThinking
 import { assembleWorldBlocks, trimWorldBlocks, type WorldBlock, type NpcStrategy } from './payloadWorldContext';
 import { fitHistory, computeHistoryBudget, buildPinnedMemoriesBlock, pinnedExcerptsTokenCost } from './payloadHistoryFitting';
 import { buildChapterRecapBlock } from './lodRenderer';
+import { formatAskGmNote } from '../askGm/askGm';
 import { buildAbsoluteCommandBlock } from '../turn/absoluteCommand';
 import { sceneNoteText as buildSceneNoteText, sceneNoteTokens, normalizeSceneNoteRole } from './sceneNote';
 import { queryTraits, formatTraitsForContext } from '../campaign-state';
+import { RELATIONSHIP_STANCE_TOKEN_BUDGET, renderRelationshipStanceBlock } from '../npc/relationshipStance';
 import type { NpcDetailLevel } from './contextRecommender';
-import { renderPcCurrentState } from '../npc/pcFactMaintenance';
+import { buildLocationBlock } from '../location/placeBlocks';
+import { renderPcCurrentState, renderPcSheet } from '../npc/pcFactMaintenance';
 
 export type { BudgetMap, WorldBlock, NpcStrategy };
 
@@ -43,12 +46,15 @@ export interface BuildPayloadOptions {
     semanticallyRecalledNpcIds?: string[];
     pinnedExcerpts?: PinnedExcerpt[];
     plannerEventTypes?: SceneEventType[];
+    /** How NPCs here who remember the player stand toward them; replaces their like/dislike word. */
+    relationshipStances?: readonly RelationshipStance[];
     /** Director Brief (WO-A §3.5): LLM-authored Writer Brief rendered as a
      *  [DIRECTOR BRIEF] block in the volatile region of the final user message. */
     directorBrief?: string;
     /** Absolute Command: binding out-of-character instruction for THIS turn only.
      *  Placed after the user message; suppresses the Brief. */
     absoluteCommand?: string;
+    askGmNote?: string | null;
 }
 
 export { pinnedExcerptsTokenCost };
@@ -77,8 +83,10 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
         semanticallyRecalledNpcIds,
         pinnedExcerpts,
         plannerEventTypes,
+        relationshipStances = [],
         directorBrief,
         absoluteCommand,
+        askGmNote,
     } = opts;
 
     const trace: PayloadTrace[] = [];
@@ -131,6 +139,8 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
         chapters,
         divergenceRegister,
         plannerEventTypes,
+        npcBudget: budgetMap.npc,
+        stanceNpcIds: new Set(relationshipStances.map(s => s.npcId)),
         addTrace,
     });
 
@@ -181,17 +191,21 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
     let retrievedRulesText = '';
     if (retrievedRulesContent) { retrievedRulesText = retrievedRulesContent; volatileParts.push(retrievedRulesContent); }
 
+    const locationText = buildLocationBlock(context);
+    if (locationText) volatileParts.push(locationText);
+
     // PC profile: structured retrieval via queryTraits (scene-aware, budget-capped).
     // Replaces the legacy wholesale `[CHARACTER PROFILE]\n${flat-string}` injection.
     // Core floor (CORE_FLOOR_TRAITS=5) always injects; extended tier is filtered
     // by planner eventTypes + entity match + token budget. legacyNotes is storage-
     // only and never injected.
     let profileText = '';
+    const pc = npcLedger?.find(n => n.isPC);
     if (context.characterProfileActive && context.characterProfile) {
         const profile = context.characterProfile;
         // The PC ledger row owns current appearance/kit/condition; it rides here as
         // one authoritative line so stale traits can't contradict it.
-        const pcCurrentState = renderPcCurrentState(npcLedger?.find(n => n.isPC));
+        const pcCurrentState = renderPcCurrentState(pc);
         if (profile.activeTraits && profile.activeTraits.length > 0 || profile.identity.name || profile.stats || pcCurrentState) {
             const selected = queryTraits(
                 profile.activeTraits ?? [],
@@ -207,6 +221,9 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
         }
     }
 
+    const sheetText = renderPcSheet(pc, !profileText);
+    if (sheetText) volatileParts.push(sheetText);
+
     let inventoryText = '';
     if (context.inventoryActive && context.inventory) { inventoryText = `[PLAYER INVENTORY]\n${context.inventory}`; volatileParts.push(inventoryText); }
 
@@ -218,7 +235,9 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
     const volatileContent = volatileParts.join('\n\n');
     const volatileTokens = countTokens(volatileContent);
     if (retrievedRulesText) addTrace({ source: 'Retrieved Rules', classification: 'volatile_state', tokens: countTokens(retrievedRulesText), reason: 'RAG rules retrieved for this turn', included: true, position: 'system_dynamic', preview: retrievedRulesText });
+    if (locationText) addTrace({ source: 'Location', classification: 'volatile_state', tokens: countTokens(locationText), reason: 'Current place, nearby places or journey', included: true, position: 'system_dynamic', preview: locationText });
     if (profileText) addTrace({ source: 'Player Profile', classification: 'volatile_state', tokens: countTokens(profileText), reason: 'Scene-selected PC traits', included: true, position: 'system_dynamic', preview: profileText });
+    if (sheetText) addTrace({ source: 'Player Character Sheet', classification: 'volatile_state', tokens: countTokens(sheetText), reason: 'Who the player character is', included: true, position: 'system_dynamic', preview: sheetText });
     if (inventoryText) addTrace({ source: 'Inventory', classification: 'volatile_state', tokens: countTokens(inventoryText), reason: 'Player inventory', included: true, position: 'system_dynamic', preview: inventoryText });
     if (sceneNoteText) {
         const noteRole = normalizeSceneNoteRole(context.sceneNoteRole);
@@ -226,7 +245,13 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
         addTrace({ source: 'GM Scene Note', classification: 'volatile_state', tokens: sceneNoteReserve, reason: `Player note as ${noteRole}, placed at depth ${noteDepth} when the request is sent`, included: true, position: `history_at_${noteDepth}`, preview: sceneNoteText });
     }
 
-    const nonHistoryTokens = stableTokens + divergenceTokens + pinnedMemoriesTokens + combinedWorldTokens + volatileTokens + sceneNoteReserve;
+    const stanceBlock = renderRelationshipStanceBlock(relationshipStances, Math.min(
+        relationshipStances.reduce((sum, s) => sum + RELATIONSHIP_STANCE_TOKEN_BUDGET[s.tier], 0), budgetMap.npc,
+    ));
+    const stanceTokens = stanceBlock ? countTokens(stanceBlock) : 0;
+    if (stanceBlock) addTrace({ source: 'NPC Stances', classification: 'world_context', tokens: stanceTokens, reason: 'What NPCs here remember of the player', included: true, position: 'user', preview: stanceBlock });
+
+    const nonHistoryTokens = stableTokens + divergenceTokens + pinnedMemoriesTokens + combinedWorldTokens + volatileTokens + sceneNoteReserve + stanceTokens;
 
     // Observability: stable/summary/volatile budget buckets are advisory (only
     // `world`, `npc` and `rules` are enforced). If the enforced + unenforced sections
@@ -303,6 +328,7 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
     // boundary) so they never perturb the cached prefix. An Absolute Command
     // suppresses the Brief for its turn: the player is overriding that steering.
     const absoluteBlock = buildAbsoluteCommandBlock(absoluteCommand);
+    const askGmBlock = formatAskGmNote(askGmNote);
     const hasAbsolute = absoluteBlock !== '';
     const directorBriefBlock = directorBrief && !hasAbsolute ? `[DIRECTOR BRIEF]\n${directorBrief}` : '';
 
@@ -317,13 +343,14 @@ export function buildPayload(opts: BuildPayloadOptions): { messages: OpenAIMessa
             ? 'Work through the [WRITER REASONING FRAMEWORK] only where it does not conflict with [USER ABSOLUTE COMMAND]. Where they conflict, discard the framework step and follow the command.'
             : 'Work through the [WRITER REASONING FRAMEWORK] in your reasoning before writing.';
 
-    // Ordering: volatileBlock → writerCotNudge → directorBriefBlock → userMessage
+    // Ordering: volatileBlock → stanceBlock → writerCotNudge → directorBriefBlock → askGmBlock → userMessage
     // → absoluteBlock. The Absolute Command goes last, at maximum recency.
     // Everything upstream of this point is cache-stable.
     const finalUserContent = [
-        volatileBlock, writerCotNudge, directorBriefBlock, userMessage, absoluteBlock,
+        volatileBlock, stanceBlock, writerCotNudge, directorBriefBlock, askGmBlock, userMessage, absoluteBlock,
     ].filter(Boolean).join('\n\n');
 
+    if (askGmBlock) addTrace({ source: 'Ask GM Note', classification: 'player_input', tokens: countTokens(askGmBlock), reason: 'Guidance the player passed on from Ask GM', included: true, position: 'user', preview: askGmBlock });
     if (absoluteBlock) {
         addTrace({ source: 'Absolute Command', classification: 'player_input', tokens: countTokens(absoluteBlock), reason: 'Binding out-of-character instruction for this turn; Director Brief suppressed', included: true, position: 'user', preview: absoluteBlock });
     }

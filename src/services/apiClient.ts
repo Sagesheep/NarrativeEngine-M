@@ -11,6 +11,9 @@ export const api = {
         async getIndex(campaignId: string): Promise<ArchiveIndexEntry[]> {
             return offlineStorage.archive.getIndex(campaignId);
         },
+        async patchIndex(campaignId: string, change: Parameters<typeof offlineStorage.archive.patchIndex>[1]): Promise<ArchiveIndexEntry[]> {
+            return offlineStorage.archive.patchIndex(campaignId, change);
+        },
         async deleteFrom(campaignId: string, sceneId: string): Promise<void> {
             await offlineStorage.archive.deleteFrom(campaignId, sceneId);
         },

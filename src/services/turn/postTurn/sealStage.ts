@@ -82,19 +82,16 @@ export async function applySealResult(activeCampaignId: string, chapter: Archive
     const sceneEvents = sealResult.sceneEventMap ?? {};
     if (Object.keys(corrections).length > 0 || Object.keys(sceneEvents).length > 0) {
         try {
-            const index = await api.archive.getIndex(activeCampaignId);
-            let changed = false;
-            for (const entry of index) {
+            deps.setArchiveIndex(await api.archive.patchIndex(activeCampaignId, index => index.flatMap(entry => {
                 const validIds = (corrections[entry.sceneId] ?? []).filter((id: string) => deps.npcLedger.some(n => n.id === id));
-                if (validIds.length > 0) { entry.npcsWitnessed = validIds; entry.witnessSource = 'seal_correction' as WitnessSource; changed = true; }
                 const events = sceneEvents[entry.sceneId];
-                if (events && events.length > 0) { entry.events = events; changed = true; }
-            }
-            if (changed) {
-                const { offlineStorage } = await import('../../storage');
-                await offlineStorage.archive.updateIndex(activeCampaignId, index);
-                deps.setArchiveIndex([...index]);
-            }
+                if (validIds.length === 0 && !events?.length) return [];
+                return [{
+                    sceneId: entry.sceneId,
+                    ...(validIds.length > 0 ? { npcsWitnessed: validIds, witnessSource: 'seal_correction' as WitnessSource } : {}),
+                    ...(events?.length ? { events } : {}),
+                }];
+            })));
         } catch (e) { console.warn('[Seal] Failed to apply witness corrections / scene events:', e); }
     }
 

@@ -1,3 +1,4 @@
+import { NON_NAME_WORDS, computePairIdf, computeTagIdf, countOpenHooksByPerson, deriveActiveTags, scoreOpenHooks, scorePersonTagPairs, scoreSceneTags } from './sceneTags';
 import type { ArchiveIndexEntry, ArchiveScene, ChatMessage, NPCEntry, SemanticFact } from '../../types';
 import type { SearchHit } from '../embedding/vectorSearch';
 import { countTokens } from '../infrastructure';
@@ -212,8 +213,6 @@ export function extractContextActivations(
     return activations;
 }
 
-// Name words that say nothing about who someone is ("The Broker", "Lady Soll").
-const NON_NAME_WORDS = new Set(['the', 'lady', 'lord', 'sir', 'master', 'mistress', 'captain', 'old', 'young', 'madam', 'mister', 'doctor', 'dr', 'mr', 'mrs', 'ms']);
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Ledger NPCs named as whole words in `text`, in any capitalisation: full name, alias,
@@ -319,7 +318,9 @@ export function retrieveArchiveMemory(
     sceneRanges?: [string, string][],
     semanticCandidateIds?: string[] | SearchHit[],
     divergenceSceneIds?: Set<string>,
-    filters?: { characters?: string[]; locations?: string[]; items?: string[]; concepts?: string[]; eventTypes?: string[] }
+    filters?: { characters?: string[]; locations?: string[]; items?: string[]; concepts?: string[]; eventTypes?: string[] },
+    /** Scenes still in the chat history the writer sees; recalling them wastes the budget. */
+    excludeSceneIds?: ReadonlySet<string>,
 ): string[] {
     if (!index || index.length === 0) {
         console.log('[Archive Retrieval] Index is empty — no recall.');
@@ -346,6 +347,12 @@ export function retrieveArchiveMemory(
         });
     }
 
+    if (excludeSceneIds?.size) scopedIndex = scopedIndex.filter(entry => !excludeSceneIds.has(entry.sceneId));
+
+    const activeTags = deriveActiveTags(index, userMessage);
+    const tagIdf = computeTagIdf(index);
+    const pairIdf = computePairIdf(index);
+    const hookCounts = countOpenHooksByPerson(index);
     const idf = computeArchiveIdf(index);
     const totalScenes = scopedIndex.length;
 
@@ -355,6 +362,9 @@ export function retrieveArchiveMemory(
         );
         const { recency, importance } = scoredEntry;
         let { keywordRelevance } = scoredEntry;
+        keywordRelevance += scoreSceneTags(entry, activeTags, tagIdf);
+        keywordRelevance += scorePersonTagPairs(entry, activeTags, contextActivations, pairIdf);
+        keywordRelevance += scoreOpenHooks(entry, contextActivations, hookCounts);
         // A nudge, not a pass: only for scenes that already match this turn. The divergence
         // register itself reaches the writer separately, whichever scenes are recalled.
         if (keywordRelevance > 0 && divergenceSceneIds?.has(entry.sceneId)) keywordRelevance += DIVERGENCE_RELEVANCE_BONUS;
@@ -487,24 +497,94 @@ export async function fetchArchiveScenes(
     }
 }
 
+/** Extra tokens a short line costs in the recall block beyond its own text (bullet, witness label). */
+const SHORT_LINE_OVERHEAD_TOKENS = 12;
+
 /**
- * Convenience: search + fetch in one call.
- * Used in ChatArea before buildPayload().
+ * The one-line form of a scene for the recall block: its AI-written definition, or,
+ * for a scene archived before definitions existed, its extracted events.
  */
-export async function recallArchiveScenes(
+export function recallShortForm(entry: ArchiveIndexEntry | undefined): string | undefined {
+    if (!entry) return undefined;
+    if (entry.definition?.trim()) return entry.definition.trim();
+    const events = (entry.events ?? []).map(e => e.text.trim()).filter(Boolean);
+    return events.length > 0 ? events.join(' ') : undefined;
+}
+
+/**
+ * Recall in two forms, so the budget reaches far more scenes than full text alone
+ * (a median scene is ~1,275 tokens, so 3,000 tokens of full text held under two).
+ *
+ * `sceneIds` is best-first. The best scene is always given in full (cut to fit if it
+ * is huge). Every other scene gets the room its short line needs reserved; then, in
+ * rank order, a scene is given in full if it still fits whole, otherwise as its short
+ * line. A scene with no short form is given in full or not at all, as before. With
+ * no short forms anywhere this is exactly `fetchArchiveScenes`. Returned oldest first.
+ */
+export function fetchRecallScenes(
     campaignId: string,
-    index: ArchiveIndexEntry[],
-    userMessage: string,
-    recentMessages: ChatMessage[],
-    tokenBudget = 3000,
-    npcLedger?: NPCEntry[],
-    semanticFacts?: SemanticFact[],
-    semanticCandidateIds?: string[] | SearchHit[],
-    divergenceSceneIds?: Set<string>,
-    excludeSceneIds?: Set<string>,
-    filters?: { characters?: string[]; locations?: string[]; items?: string[]; concepts?: string[]; eventTypes?: string[] }
+    sceneIds: string[],
+    tokenBudget: number,
+    index: readonly ArchiveIndexEntry[],
 ): Promise<ArchiveScene[]> {
-    const matchedIds = retrieveArchiveMemory(index, userMessage, recentMessages, npcLedger, undefined, semanticFacts, undefined, semanticCandidateIds, divergenceSceneIds, filters);
-    if (matchedIds.length === 0) return [];
-    return fetchArchiveScenes(campaignId, matchedIds, tokenBudget, excludeSceneIds);
+    const byId = new Map(index.map(e => [e.sceneId, e]));
+    const shortForms = new Map<string, string>();
+    for (const id of sceneIds) {
+        const line = recallShortForm(byId.get(id));
+        if (line) shortForms.set(id, line);
+    }
+    if (shortForms.size === 0) return fetchArchiveScenes(campaignId, sceneIds, tokenBudget);
+    return fetchMixedRecallScenes(campaignId, sceneIds, tokenBudget, shortForms);
+}
+
+async function fetchMixedRecallScenes(
+    campaignId: string,
+    sceneIds: string[],
+    tokenBudget: number,
+    shortForms: ReadonlyMap<string, string>,
+): Promise<ArchiveScene[]> {
+    try {
+        const raw = await offlineStorage.archive.getScenes(campaignId, sceneIds);
+        const contentById = new Map(raw.map(s => [s.sceneId, s]));
+        const ranked = sceneIds
+            .map(id => contentById.get(id))
+            .filter((s): s is { sceneId: string; content: string } => Boolean(s));
+        if (ranked.length === 0) return [];
+
+        const lineCost = (sceneId: string): number => {
+            const line = shortForms.get(sceneId);
+            return line ? countTokens(line) + SHORT_LINE_OVERHEAD_TOKENS : 0;
+        };
+        let reserved = ranked.slice(1).reduce((sum, s) => sum + lineCost(s.sceneId), 0);
+        let used = 0;
+        const selected: ArchiveScene[] = [];
+
+        ranked.forEach((scene, i) => {
+            const ownLine = i === 0 ? 0 : lineCost(scene.sceneId);
+            reserved -= ownLine;
+            const room = tokenBudget - used - reserved;
+            const tokens = countTokens(scene.content);
+            if (tokens <= room) {
+                selected.push({ sceneId: scene.sceneId, content: scene.content, tokens, form: 'full' });
+                used += tokens;
+            } else if (i === 0 && room > 150) {
+                const content = scene.content.slice(0, Math.floor(room * 4)) + '\n[...scene truncated for context budget...]';
+                selected.push({ sceneId: scene.sceneId, content, tokens: room, form: 'full' });
+                used += room;
+            } else if (ownLine > 0 && ownLine <= tokenBudget - used - reserved) {
+                selected.push({ sceneId: scene.sceneId, content: shortForms.get(scene.sceneId)!, tokens: ownLine, form: 'short' });
+                used += ownLine;
+            }
+        });
+
+        const full = selected.filter(s => s.form === 'full').length;
+        console.log(
+            `[Archive Retrieval] Recall: ${full} full + ${selected.length - full} short of ${ranked.length} ` +
+            `(${used} tokens of ${tokenBudget} budget).`
+        );
+        return selected.sort((a, b) => parseInt(a.sceneId) - parseInt(b.sceneId));
+    } catch (err) {
+        console.warn('[Archive Retrieval] Error fetching scenes:', err);
+        return [];
+    }
 }

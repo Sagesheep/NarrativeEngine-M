@@ -3,7 +3,8 @@ import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { SaveFile } from './infrastructure';
 import { loadLootTree } from './lore/lootTreeLoader';
-import type { Campaign, LoreChunk, ArchiveIndexEntry, ArchiveChapter, SemanticFact, TimelineEvent, EntityEntry, NPCEntry, LootTree } from '../types';
+import type { Campaign, LoreChunk, ArchiveIndexEntry, ArchiveChapter, SemanticFact, TimelineEvent, EntityEntry, NPCEntry, LootTree, ArchiveBook, DivergenceRegister } from '../types';
+import type { RelationshipMemories } from './storage/relationshipStorage';
 import type { CampaignState } from '../store/campaignStore';
 import { getList, setList, k, type SceneRecord } from './storage/_helpers';
 import { uid } from '../utils/uid';
@@ -22,6 +23,10 @@ export type CampaignBundle = {
     facts: SemanticFact[];
     timeline: TimelineEvent[];
     entities: EntityEntry[];
+    // Absent in files exported before these were included.
+    books?: ArchiveBook[];
+    divergenceRegister?: DivergenceRegister;
+    relationships?: RelationshipMemories;
     /** Optional world loot table (Loot Engine WO-03). Plain optional field — the
      *  world-bundle/DLC seam. Loaded into ctx.lootTree on import. */
     loot?: LootTree;
@@ -79,6 +84,9 @@ export async function exportBundle(campaignId: string, includeDebug = false): Pr
         facts,
         timeline,
         entities,
+        books,
+        divergenceRegister,
+        relationships,
     ] = await Promise.all([
         get<Campaign[]>('campaigns'),
         get<CampaignState>(`state_${cid}`),
@@ -90,6 +98,9 @@ export async function exportBundle(campaignId: string, includeDebug = false): Pr
         getList<SemanticFact>(k(cid, 'facts')),
         getList<TimelineEvent>(k(cid, 'timeline')),
         getList<EntityEntry>(k(cid, 'entities')),
+        getList<ArchiveBook>(k(cid, 'books')),
+        get<DivergenceRegister>(`divergence_${cid}`),
+        get<RelationshipMemories>(k(cid, 'relationship_memories')),
     ]);
 
     const campaign = (allCampaigns || []).find(c => c.id === cid);
@@ -109,6 +120,9 @@ export async function exportBundle(campaignId: string, includeDebug = false): Pr
         facts,
         timeline,
         entities,
+        books,
+        divergenceRegister,
+        relationships,
         // Loot Engine WO-03: round-trip the world loot table back out of ctx.lootTree.
         loot: state?.context?.lootTree ?? undefined,
     };
@@ -198,6 +212,9 @@ export async function importBundle(bundle: CampaignBundle): Promise<string> {
         bundle.facts?.length ? setList(k(newId, 'facts'), bundle.facts) : Promise.resolve(),
         bundle.timeline?.length ? setList(k(newId, 'timeline'), bundle.timeline) : Promise.resolve(),
         bundle.entities?.length ? setList(k(newId, 'entities'), bundle.entities) : Promise.resolve(),
+        bundle.books?.length ? setList(k(newId, 'books'), bundle.books) : Promise.resolve(),
+        bundle.divergenceRegister ? set(`divergence_${newId}`, bundle.divergenceRegister) : Promise.resolve(),
+        bundle.relationships ? set(k(newId, 'relationship_memories'), bundle.relationships) : Promise.resolve(),
     ]);
 
     reembeddedCampaign(newId, bundle.scenes || [], bundle.lore || []);

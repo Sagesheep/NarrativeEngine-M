@@ -13,6 +13,7 @@ import { loreStage, computeLoreBudget } from './stages/loreStage';
 import { rulesStage } from './stages/rulesStage';
 import { archiveRecallStage } from './stages/archiveRecallStage';
 import { deepScanStage } from './stages/deepScanStage';
+import { relationshipStanceStage } from './stages/relationshipStanceStage';
 import { recommenderStage, injectRecommendedLore } from './stages/recommenderStage';
 
 export type GatheredContext = {
@@ -56,6 +57,7 @@ export async function gatherContext(
     // contextGatherer pattern). They used to run one after another, so the turn
     // waited for the sum of them instead of the slowest.
     const recommenderPromise = recommenderStage({ state, finalInput, messages, utilityLLM, utilityTimeoutMs });
+    const stancePromise = relationshipStanceStage({ state, finalInput, messages, utilityLLM });
     const deepScanPromise = deepScanStage({ state, callbacks, finalInput, userMsgId, utilityLLM });
     const npcRecallPromise = recallNpcsSemantically({ activeCampaignId, npcLedger, freshMessages: messages, finalInput });
     const factsPromise = gatherFactsAndTimeline({
@@ -81,7 +83,7 @@ export async function gatherContext(
     // World-lore RAG (sync) and rules RAG, then archive recall (flat recall →
     // pinned-chapter injection). Recall runs while the other tracks finish.
     const relevantLore = loreStage({ loreChunks, finalInput, messages, semanticLoreIds, tokenBudget: computeLoreBudget(settings) });
-    const [relevantRules, archiveResult, recommender, deepContextSummary, semanticFactText, semanticallyRecalledNpcIds] = await Promise.all([
+    const [relevantRules, archiveResult, recommender, deepContextSummary, semanticFactText, semanticallyRecalledNpcIds, relationshipStances] = await Promise.all([
         rulesStage({ context: state.context, settings, finalInput, messages, semanticRuleIds }),
         archiveRecallStage({
             state, finalInput, messages,
@@ -91,6 +93,7 @@ export async function gatherContext(
         deepScanPromise,
         factsPromise,
         npcRecallPromise,
+        stancePromise,
     ]);
 
     // Recommender lore picks that keyword/semantic retrieval missed join the lore.
@@ -126,8 +129,10 @@ export async function gatherContext(
         semanticallyRecalledNpcIds,
         pinnedExcerpts: state.pinnedExcerpts,
         plannerEventTypes: plannerResult?.filters?.eventTypes as SceneEventType[] | undefined,
+        relationshipStances,
         directorBrief,
         absoluteCommand: directorSignals.absoluteCommand,
+        askGmNote: state.askGmNote,
     });
 
     return { relevantLore, relevantRules, archiveRecall: finalArchiveRecall, semanticArchiveHits, semanticFactText, recommendedNPCNames, deepContextSummary, payloadResult };

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
+import { buildPayload } from '../payload/payloadBuilder';
 import type { CharacterProfileState, CharacterTrait, ChatMessage, NPCEntry } from '../../types';
 import {
-    isFactMaintenanceEligible, resolvePcStateUpdate, renderPcCurrentState, hasPcFactCue, withCommittedReply, PC_FACT_FIELDS,
+    isFactMaintenanceEligible, resolvePcStateUpdate, renderPcCurrentState, renderPcSheet, hasPcFactCue, withCommittedReply, PC_FACT_FIELDS,
 } from './pcFactMaintenance';
 import { isAgencyEligible, filterUpdatableNPCs } from './agencyLifecycle';
 import { formatTraitsForContext, queryTraits } from '../campaign-state/semanticMemory';
@@ -132,6 +133,29 @@ describe('current state in the payload', () => {
         expect(text).toContain('POWERS: Pluto');
         expect(text).toContain('overrides any older trait');
         expect(text.indexOf('POWERS: Pluto')).toBeLessThan(text.indexOf('Core:'));
+    });
+});
+
+describe('player character sheet', () => {
+    it('sends who the character is, leaving out blanks and what the profile already carries', () => {
+        const me = pc({ aliases: 'Mako', personality: 'Calm.', voice: '', faction: 'Unknown', storyRelevance: 'Transfer student.', status: 'Alive', wants: { short: ['sleep'], medium: [], long: 'Find the truth' } });
+        const sheet = renderPcSheet(me, false);
+        expect(sheet.split('\n')[0]).toContain('never decide their actions or words');
+        expect(sheet).toContain('Aliases: Mako\nPersonality: Calm.');
+        expect(sheet).toContain('Background: Transfer student.\nWants now: sleep');
+        expect(sheet).toContain('Goal: Find the truth');
+        expect(sheet).not.toMatch(/Voice|Faction|Status|Appearance/);
+        expect(renderPcSheet(me, true)).toContain('Appearance:');
+        expect(renderPcSheet({ ...me, isPC: false }, true)).toBe('');
+    });
+
+    it('goes in the final message, and the character is not also sent as an NPC', () => {
+        const me = pc({ personality: 'Calm.' });
+        const messages = buildPayload({
+            settings: { contextLimit: 32000 } as never, context: {} as never, history: [], userMessage: `${me.name} waves.`, npcLedger: [me],
+        }).messages.map(m => String(m.content));
+        expect(messages.at(-1)).toContain('[PLAYER CHARACTER SHEET');
+        expect(messages.join('\n').match(/Calm\./g)).toHaveLength(1);
     });
 });
 

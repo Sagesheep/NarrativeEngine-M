@@ -63,7 +63,7 @@ Output schema: a JSON array of NPC ID strings, e.g. ["npc_1", "npc_3"]. If no NP
         `GM NARRATION:\n${gmText.slice(0, 2000)}`,
     );
     try {
-        const raw = await llmCall(provider, prompt, { priority: 'low', maxTokens: 200, thinkingEffort: 'off' });
+        const raw = await llmCall(provider, prompt, { priority: 'low', maxTokens: 200, thinkingEffort: 'off', trackingLabel: 'witness-capture' });
         const cleaned = extractJson(raw.trim());
         const parsed = JSON.parse(cleaned);
         if (Array.isArray(parsed)) {

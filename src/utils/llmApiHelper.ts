@@ -1,3 +1,4 @@
+import { getBodyMaxTokens, setBodyMaxTokens } from './outputTokenLimit';
 import type { LLMProvider, ApiFormat, SamplingConfig, ThinkingEffort } from '../types';
 import { resolveThinkingControl, thinkingHostOf, type ThinkingControl } from './thinkingControl';
 import { uid } from './uid';
@@ -291,11 +292,54 @@ function transformOllamaMessages(
     return result;
 }
 
-export function buildChatBody(
-    provider: AnyProvider,
-    messages: { role: string; content: string | null; name?: string; tool_calls?: unknown[]; tool_call_id?: string; reasoning_content?: string; cache_control?: { type: 'ephemeral' } }[],
-    options?: { stream?: boolean; max_tokens?: number; temperature?: number; tools?: unknown[]; sampling?: SamplingConfig; thinkingEffort?: ThinkingEffort }
-): Record<string, unknown> {
+/** Fields the app reads the reply by; a custom body may not change them. */
+const PROTECTED_BODY_FIELDS = new Set(['messages', 'contents', 'stream']);
+
+/** Parses a provider's custom body: its fields, `{}` when blank, or why it is not a JSON object. */
+export function parseCustomBody(text: string | undefined): { fields: Record<string, unknown> } | { error: string } {
+    if (!text?.trim()) return { fields: {} };
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(text);
+    } catch (err) {
+        return { error: err instanceof Error ? err.message : 'Invalid JSON' };
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { error: 'Must be a JSON object, like {"top_a": 0.2}' };
+    return { fields: parsed as Record<string, unknown> };
+}
+
+type ChatBodyMessage = { role: string; content: string | null; name?: string; tool_calls?: unknown[]; tool_call_id?: string; reasoning_content?: string; cache_control?: { type: 'ephemeral' } };
+type ChatBodyOptions = { stream?: boolean; max_tokens?: number; temperature?: number; tools?: unknown[]; sampling?: SamplingConfig; thinkingEffort?: ThinkingEffort };
+
+export function buildChatBody(provider: AnyProvider, messages: ChatBodyMessage[], options?: ChatBodyOptions): Record<string, unknown> {
+    const body = buildBaseChatBody(provider, messages, options);
+
+    const cap = provider.maxOutputTokens;
+    const asked = getBodyMaxTokens(body);
+    if (cap && asked !== undefined && asked > cap) {
+        setBodyMaxTokens(body, cap);
+        // Claude refuses a thinking budget that is not below max_tokens (and one under 1024).
+        const thinking = body.thinking as { budget_tokens?: number } | undefined;
+        if (thinking?.budget_tokens && thinking.budget_tokens >= cap) {
+            if (cap > 2048) thinking.budget_tokens = Math.floor(cap / 2);
+            else delete body.thinking;
+        }
+    }
+
+    const custom = parseCustomBody(provider.customBody);
+    if ('error' in custom) {
+        console.warn(`[llmApiHelper] Custom body ignored: ${custom.error}`);
+        return body;
+    }
+    for (const [key, value] of Object.entries(custom.fields)) {
+        if (PROTECTED_BODY_FIELDS.has(key)) continue;
+        if (value === null) delete body[key];
+        else body[key] = value;
+    }
+    return body;
+}
+
+function buildBaseChatBody(provider: AnyProvider, messages: ChatBodyMessage[], options?: ChatBodyOptions): Record<string, unknown> {
     const format = getApiFormat(provider);
     const stream = options?.stream ?? false;
     const effort = options?.thinkingEffort !== undefined ? options.thinkingEffort : provider.thinkingEffort;

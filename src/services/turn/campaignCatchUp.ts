@@ -37,7 +37,7 @@ const NPC_MAX_CANDIDATES = 60;
 const NPC_VALIDATE_BATCH = 12;
 const SCENE_FETCH_BATCH = 50;
 
-export type CatchUpStep = 'chapters' | 'npcs' | 'pc' | 'books';
+export type CatchUpStep = 'scenes' | 'chapters' | 'npcs' | 'pc' | 'books';
 
 export type CatchUpProgress = { step: CatchUpStep; label: string; done: number; total: number };
 

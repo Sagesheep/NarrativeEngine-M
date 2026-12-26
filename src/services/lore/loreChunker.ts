@@ -400,3 +400,32 @@ export function chunkLoreFile(markdown: string, category?: 'lore' | 'rule'): Lor
     return chunks;
 }
 
+/** One lore entry as the player wrote it. With `base`, that entry with its text changed; its settings stay. */
+export function writeLoreChunk(header: string, content: string, base: LoreChunk | undefined, id: string): LoreChunk {
+    const title = header.trim();
+    const text = content.trim();
+    const derived = { header: title, content: text, tokens: countTokens(title + '\n' + text), summary: generateSummary(title, text) };
+    if (base) {
+        const added = title === base.header ? [] : extractTriggerKeywords(title, '').filter(k => !base.triggerKeywords.includes(k));
+        return { ...base, ...derived, triggerKeywords: [...base.triggerKeywords, ...added], embeddedModelId: undefined };
+    }
+    const category = classifyCategory(title, text);
+    return {
+        ...derived, id, category, alwaysInclude: false, triggerKeywords: extractTriggerKeywords(title, text), scanDepth: 3,
+        linkedEntities: [], priority: assignPriority(category, false), activationModes: ['vector', 'keyword'], modesUserEdited: false, manual: true,
+    };
+}
+
+/** The same entries with the names they mention worked out again. */
+export function relinkLore(chunks: LoreChunk[]): LoreChunk[] {
+    const out = chunks.map(c => ({ ...c }));
+    extractLinkedEntities(out);
+    return out;
+}
+
+/** A newly uploaded file replaces the old one; entries written in the app stay. */
+export function keepManualLore(uploaded: LoreChunk[], existing: LoreChunk[]): LoreChunk[] {
+    const ids = new Set(uploaded.map(c => c.id));
+    const kept = existing.filter(c => c.manual && !ids.has(c.id));
+    return kept.length ? relinkLore([...uploaded, ...kept]) : uploaded;
+}

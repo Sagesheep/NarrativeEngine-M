@@ -6,6 +6,7 @@ import { timelineStorage } from './timelineStorage';
 import { entityStorage } from './entityStorage';
 import { backupStorage } from './backupStorage';
 import { embeddingStorage } from './embeddingStorage';
+import { relationshipStorage } from './relationshipStorage';
 import { imageStorage } from './imageStorage';
 
 export const offlineStorage = {
@@ -36,6 +37,10 @@ export const offlineStorage = {
 
         async updateIndex(cid: string, index: import('../../types').ArchiveIndexEntry[]): Promise<void> {
             return archiveStorage.updateIndex(cid, index);
+        },
+
+        async patchIndex(cid: string, change: Parameters<typeof archiveStorage.patchIndex>[1]) {
+            return archiveStorage.patchIndex(cid, change);
         },
 
         async deleteFrom(cid: string, fromSceneId: string) {
@@ -84,4 +89,5 @@ export const offlineStorage = {
     backup: backupStorage,
     embeddings: embeddingStorage,
     images: imageStorage,
+    relationships: relationshipStorage,
 };

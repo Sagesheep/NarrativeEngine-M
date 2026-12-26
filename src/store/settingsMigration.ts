@@ -1,8 +1,9 @@
-import type { AppSettings, AIPreset, LLMProvider, ApiFormat } from '../types';
+import type { AppSettings, AIPreset, LLMProvider, ApiFormat, DirectorMode } from '../types';
 import { uid } from '../utils/uid';
 import { READING_DEFAULTS, clampReadingSize, normalizeReadingFont, normalizeReadingLeading } from '../components/chat/readingPrefs';
 import { DEFAULT_SLOT_THINKING, migratePresetSlotThinking } from './slices/slotThinking';
 import { DEFAULT_STORY_TIMEOUT_SECONDS, DEFAULT_UTILITY_TIMEOUT_SECONDS, normalizeTimeoutSeconds } from '../services/llm/timeouts';
+import { normalizeCallTimeoutOverrides, normalizeStepRoutes } from '../services/llm/stepRouting';
 import { DEFAULT_HEADER_SHORTCUTS, normalizeHeaderShortcuts } from '../components/header/headerActions';
 
 export const defaultProvider: LLMProvider = {
@@ -51,7 +52,7 @@ export const defaultSettings: AppSettings = {
     utilityTimeoutSeconds: DEFAULT_UTILITY_TIMEOUT_SECONDS,
     verboseUtilityLogging: false,
     aiTier: 'pro' as const,
-    directorBriefEnabled: true,
+    directorMode: 'light' as const,
     matureMode: false,
     ttsEnabled: false,
     ttsRate: 1,
@@ -72,11 +73,20 @@ function normalizeProviderConfig(config: any): LLMProvider | null {
         thinkingEffort: config.thinkingEffort,
         serviceTier: config.serviceTier === 'flex' || config.serviceTier === 'priority' ? config.serviceTier : undefined,
         upstreamProvider: typeof config.upstreamProvider === 'string' && config.upstreamProvider.trim() ? config.upstreamProvider.trim() : undefined,
+        maxOutputTokens: typeof config.maxOutputTokens === 'number' && config.maxOutputTokens > 0 ? Math.round(config.maxOutputTokens) : undefined,
+        customBody: typeof config.customBody === 'string' && config.customBody.trim() ? config.customBody : undefined,
     };
 }
 
 function providerKey(p: LLMProvider): string {
-    return `${p.endpoint}|${p.modelName}|${p.apiKey}|${p.apiFormat || 'openai'}`;
+    return `${p.endpoint}|${p.modelName}|${p.apiKey}|${p.apiFormat || 'openai'}|${p.serviceTier ?? ''}|${p.upstreamProvider ?? ''}|${p.maxOutputTokens ?? ''}|${p.customBody ?? ''}`;
+}
+
+/** Saves from before Light/Bold only have the on/off `directorBriefEnabled`. */
+function normalizeDirectorMode(raw: Record<string, unknown>): DirectorMode {
+    const mode = raw.directorMode;
+    if (mode === 'off' || mode === 'light' || mode === 'bold') return mode;
+    return raw.directorBriefEnabled === false ? 'off' : 'light';
 }
 
 export function migrateSettings(data: Record<string, unknown>): AppSettings {
@@ -144,6 +154,7 @@ export function migrateSettings(data: Record<string, unknown>): AppSettings {
                 utilityAIProviderId,
                 auxiliaryAIProviderId,
                 imageAIProviderId,
+                stepRoutes: normalizeStepRoutes(p.stepRoutes),
             } as AIPreset;
         });
     } else {
@@ -226,9 +237,10 @@ export function migrateSettings(data: Record<string, unknown>): AppSettings {
         embeddingModel: (raw.embeddingModel as 'standard' | 'high') ?? 'standard',
         storyTimeoutSeconds: normalizeTimeoutSeconds(raw.storyTimeoutSeconds, DEFAULT_STORY_TIMEOUT_SECONDS),
         utilityTimeoutSeconds: normalizeTimeoutSeconds(raw.utilityTimeoutSeconds, DEFAULT_UTILITY_TIMEOUT_SECONDS),
+        callTimeoutOverrides: normalizeCallTimeoutOverrides(raw.callTimeoutOverrides),
         verboseUtilityLogging: (raw.verboseUtilityLogging as boolean) ?? false,
         aiTier: (raw.aiTier as AppSettings['aiTier']) ?? 'pro',
-        directorBriefEnabled: (raw.directorBriefEnabled as boolean) ?? true,
+        directorMode: normalizeDirectorMode(raw),
         matureMode: (raw.matureMode as boolean) ?? false,
         imageStylePrompt: (raw.imageStylePrompt as string) ?? '',
         imageNegativePrompt: (raw.imageNegativePrompt as string) ?? '',

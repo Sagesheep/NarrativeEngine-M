@@ -22,7 +22,7 @@ export async function translatePersonalityToHex(provider: LLMProvider, personali
         JSON_ONLY_FOOTER, ANCHOR_BEFORE_INPUT, INPUT_DELIMITER,
         `[PERSONALITY]\n${personalityText}\n[END PERSONALITY]`,
     );
-    const parsed = await llmParseJson<Record<string, unknown>>(provider, prompt, 'NPC Hex Translate');
+    const parsed = await llmParseJson<Record<string, unknown>>(provider, prompt, 'NPC Hex Translate', 'npc-drives');
     return validatePersonalityHex(parsed);
 }
 
@@ -40,7 +40,7 @@ export async function generateLongWant(
         `[NPC PROFILE]\n${profile}\n[END PROFILE]`,
         ctx?.recentContext ? `[RECENT CONTEXT]\n${ctx.recentContext}\n[END CONTEXT]` : '',
     );
-    const parsed = await llmParseJson<{ longWant?: unknown }>(provider, prompt, `NPC Long Want/${npc.name}`);
+    const parsed = await llmParseJson<{ longWant?: unknown }>(provider, prompt, `NPC Long Want/${npc.name}`, 'npc-drives');
     const want = parsed && typeof parsed.longWant === 'string' ? parsed.longWant.trim() : '';
     return want || defaultLongWant(npc.faction || '');
 }
@@ -82,7 +82,7 @@ export async function backfillNPCDrives(
             `[RECENT GAME CONTEXT]\n${recentContext}\n[END CONTEXT]`,
         );
         try {
-            const parsed = await llmParseJson<Record<string, unknown>>(provider, prompt, `NPC Drives Backfill/${npc.name}`);
+            const parsed = await llmParseJson<Record<string, unknown>>(provider, prompt, `NPC Drives Backfill/${npc.name}`, 'npc-drives');
             if (parsed) {
                 const patch: Partial<NPCEntry> = {
                     drives: {

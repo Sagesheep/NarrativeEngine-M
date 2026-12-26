@@ -71,7 +71,7 @@ export async function generatePCProfile(
         `QUESTIONNAIRE ANSWERS:\n${recentHistory}`,
     );
 
-    const parsed = await llmParseJson<Record<string, unknown>>(provider, fullPrompt, 'PC Generator');
+    const parsed = await llmParseJson<Record<string, unknown>>(provider, fullPrompt, 'PC Generator', 'pc-create');
 
     if (!parsed) {
         const fallbackEntry: NPCEntry = {

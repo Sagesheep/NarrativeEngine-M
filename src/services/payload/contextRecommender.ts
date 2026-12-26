@@ -222,7 +222,8 @@ export async function recommendContext(
             maxTokens: 1024,
             priority: 'high',
             thinkingEffort: 'off',
-            ...(timeoutMs ? { timeoutMs, trackingLabel: 'recommender' } : {}),
+            timeoutMs,
+            trackingLabel: 'recommender',
         });
     } catch (err) {
         const elapsed = Date.now() - startTime;

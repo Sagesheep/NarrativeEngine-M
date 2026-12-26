@@ -20,7 +20,9 @@ import { fetchFacts } from '../campaign-state';
 import { extractNPCNames, classifyNPCNames } from '../npc';
 import { parsePresentHeader, resolveNPCIds } from './postTurn/witnessStage';
 import { handleSealChapter } from './postTurn/sealStage';
-import { queueIndexPatch, queueNPCValidation, autoEnableCharacterProfile } from './postTurn/archiveStage';
+import { queueIndexPatch, queueSceneAnalysis, queueNPCValidation, autoEnableCharacterProfile } from './postTurn/archiveStage';
+import { queueRelationshipMemory } from './postTurn/relationshipStage';
+import { trackSceneLocation } from './postTurn/locationStage';
 import { runBookkeepingScans } from './postTurn/bookkeepingStage';
 import { runNPCPressureScan, runAgencyTick, bumpOnStageActivity, runArcTick } from './postTurn/npcStage';
 
@@ -55,15 +57,20 @@ export async function handlePostTurn(
     if (state.context.agencyDigest) { callbacks.updateContext({ agencyDigest: '' }); }
     if (state.context.arcDigest) { callbacks.updateContext({ arcDigest: '' }); }
 
+    try { trackSceneLocation(state, activeCampaignId, lastAssistantContent); }
+    catch (e) { console.warn('[Places] Header tracking failed:', e); }
+
     const extractedNames = extractNPCNames(lastAssistantContent);
+    let presentIds: string[] = [];
     const presentHeaderNames = parsePresentHeader(lastAssistantContent);
     if (presentHeaderNames !== null) {
         // Trusted as written: `👥 Nobody` clears the stage instead of falling back.
-        const onStageIds = resolveNPCIds(presentHeaderNames, npcLedger);
-        callbacks.setOnStageNpcIds?.(onStageIds);
+        presentIds = resolveNPCIds(presentHeaderNames, npcLedger);
+        callbacks.setOnStageNpcIds?.(presentIds);
     } else {
         const { existingNpcs: bodyNpcs } = classifyNPCNames(extractedNames, npcLedger);
-        if (bodyNpcs.length > 0) { callbacks.setOnStageNpcIds?.(bodyNpcs.map(n => n.id)); }
+        presentIds = bodyNpcs.map(n => n.id);
+        if (bodyNpcs.length > 0) { callbacks.setOnStageNpcIds?.(presentIds); }
     }
 
     if (callbacks.setSemanticFacts) {
@@ -78,6 +85,11 @@ export async function handlePostTurn(
         .catch((e) => console.warn('[TurnPostProcess] Seal-Chapter queue push failed:', e));
 
     queueIndexPatch(state, callbacks, appendedSceneId, displayInput, lastAssistantContent, npcLedger, activeCampaignId);
+    queueSceneAnalysis(state, callbacks, appendedSceneId, displayInput, lastAssistantContent, activeCampaignId);
+    queueRelationshipMemory({
+        state, campaignId: activeCampaignId, sceneId: appendedSceneId, archivedAt: appendData.timestamp,
+        sceneText: `${displayInput}\n\n${lastAssistantContent}`, presentIds, npcLedger,
+    });
     queueNPCValidation(state, callbacks, extractedNames, npcLedger, lastAssistantContent, activeCampaignId);
     autoEnableCharacterProfile(state, callbacks, npcLedger);
     runBookkeepingScans(state, callbacks, appendedSceneId, lastAssistantContent, displayInput, npcLedger);

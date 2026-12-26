@@ -133,6 +133,8 @@ export type TurnState = {
     // suppresses the Director Brief and rides last in
     // the prompt. Never stored on the user message. null/undefined = normal turn.
     absoluteCommand?: string | null;
+    // Ask GM: guidance the player approved for this turn only. Never stored on the user message.
+    askGmNote?: string | null;
     // Arc Creator: an immediate arc's opening hook, riding this turn's input.
     armedArcHook?: ArmedArcHook | null;
 };

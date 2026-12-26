@@ -335,7 +335,7 @@ export async function proposeRequestedUpdate(
     evidence: UpdateEvidence,
     matureMode = false,
 ): Promise<RequestedUpdateResult> {
-    const parsed = await llmParseJson<Record<string, unknown>>(provider, buildRequestedUpdatePrompt(npc, request, evidence, matureMode), 'NPC Requested Update');
+    const parsed = await llmParseJson<Record<string, unknown>>(provider, buildRequestedUpdatePrompt(npc, request, evidence, matureMode), 'NPC Requested Update', 'npc-edit');
     if (!parsed) throw new Error('The AI returned no usable answer.');
     return {
         proposals: parseProposals(parsed, npc, evidence, { matureMode }),
@@ -432,7 +432,7 @@ export async function proposeCanonUpdate(
     lore: CanonLore,
     matureMode = false,
 ): Promise<RequestedUpdateResult> {
-    const parsed = await llmParseJson<Record<string, unknown>>(provider, buildCanonUpdatePrompt(npc, request, lore, matureMode), 'NPC Canon Update');
+    const parsed = await llmParseJson<Record<string, unknown>>(provider, buildCanonUpdatePrompt(npc, request, lore, matureMode), 'NPC Canon Update', 'npc-edit');
     if (!parsed) throw new Error('The AI returned no usable answer.');
     const none: UpdateEvidence = { scenes: [], facts: [], recent: '', found: true };
     return {

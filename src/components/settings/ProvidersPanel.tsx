@@ -3,7 +3,7 @@ import { Plus, Trash2, ChevronDown, ChevronRight, Loader2, CheckCircle, XCircle 
 import { useAppStore } from '../../store/useAppStore';
 import { testConnection } from '../../services/chatEngine';
 import type { LLMProvider, ApiFormat, ServiceTier } from '../../types';
-import { detectFormatFromEndpoint } from '../../utils/llmApiHelper';
+import { detectFormatFromEndpoint, parseCustomBody } from '../../utils/llmApiHelper';
 import { thinkingHostOf } from '../../utils/thinkingControl';
 import { ensureModelCatalog, ensureOpenRouterServiceTiers, lookupServiceTiers, fetchNanoGptProviders, type NanoGptUpstream, type NanoGptUpstreamList } from '../../services/llm/modelCatalog';
 import { toast } from '../Toast';
@@ -108,7 +108,7 @@ export function ProvidersPanel() {
         setTestResult(null);
     };
 
-    const handleFieldChange = (field: keyof LLMProvider, value: string | boolean | undefined) => {
+    const handleFieldChange = (field: keyof LLMProvider, value: string | number | boolean | undefined) => {
         if (!activeProvider) return;
         updateProvider(activeProvider.id, { [field]: value });
     };
@@ -155,6 +155,8 @@ export function ProvidersPanel() {
 
     const canDelete = settings.providers.length > 1;
     const config = activeProvider;
+    const parsedBody = parseCustomBody(config?.customBody);
+    const bodyError = 'error' in parsedBody ? parsedBody.error : null;
 
     return (
         <div className="flex flex-col">
@@ -319,6 +321,38 @@ export function ProvidersPanel() {
                                         </p>
                                     </div>
                                 )}
+                                <div>
+                                    <label htmlFor="provider-max-output" className="block text-[11px] text-text-dim uppercase tracking-wider mb-1">Max Output Tokens</label>
+                                    <input
+                                        id="provider-max-output"
+                                        type="number"
+                                        inputMode="numeric"
+                                        min={1}
+                                        value={config.maxOutputTokens ?? ''}
+                                        onChange={(e) => handleFieldChange('maxOutputTokens', e.target.valueAsNumber > 0 ? Math.round(e.target.valueAsNumber) : undefined)}
+                                        placeholder="No limit"
+                                        className="w-full bg-surface border border-border px-3 py-3 md:py-2 text-[16px] md:text-sm text-text-primary placeholder:text-text-dim/40 font-mono focus:border-terminal focus:outline-none"
+                                    />
+                                    <p className="text-[10px] text-text-dim mt-1">The longest reply this model accepts, thinking included. Set it only if the host refuses requests for being too long.</p>
+                                </div>
+                                <div>
+                                    <label htmlFor="provider-custom-body" className="block text-[11px] text-text-dim uppercase tracking-wider mb-1">Custom Body</label>
+                                    <textarea
+                                        id="provider-custom-body"
+                                        value={config.customBody ?? ''}
+                                        onChange={(e) => handleFieldChange('customBody', e.target.value || undefined)}
+                                        placeholder={'{\n  "top_a": 0.2\n}'}
+                                        rows={4}
+                                        spellCheck={false}
+                                        autoCapitalize="off"
+                                        className={`w-full bg-surface border px-3 py-2 text-[16px] md:text-xs text-text-primary placeholder:text-text-dim/40 font-mono focus:outline-none resize-y ${bodyError ? 'border-danger/60 focus:border-danger' : 'border-border focus:border-terminal'}`}
+                                    />
+                                    <p className={`text-[10px] mt-1 break-words ${bodyError ? 'text-danger' : 'text-text-dim'}`}>
+                                        {bodyError
+                                            ? `Not sent: ${bodyError}`
+                                            : <>JSON added to every request to this provider, over the app's own values. Set a field to <code>null</code> to remove it. <code>messages</code>, <code>contents</code> and <code>stream</code> can't be changed.</>}
+                                    </p>
+                                </div>
                                 <p className="text-[11px] text-text-dim">
                                     Thinking is set per slot in AI Presets, so one provider can think for the story and skip it for helper calls.
                                 </p>

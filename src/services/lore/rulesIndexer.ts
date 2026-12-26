@@ -118,6 +118,7 @@ async function extractKeywordsViaLLM(
             temperature: 0.1,
             priority: 'normal',
             maxTokens: 150,
+            trackingLabel: 'rule-keywords',
             thinkingEffort: 'off',
         });
 

@@ -1,4 +1,4 @@
-import type { AIPreset, AppSettings, LLMProvider, SlotThinking, ThinkingSlot } from '../../types';
+import type { AIPreset, AppSettings, LLMProvider, RouteSlot, SlotThinking, ThinkingSlot } from '../../types';
 
 // ── Per-slot thinking (port of mainApp's slotThinking.ts, PR #47) ────────
 //
@@ -12,7 +12,7 @@ import type { AIPreset, AppSettings, LLMProvider, SlotThinking, ThinkingSlot } f
 // Precedence: per-call `thinkingEffort` > slot level > provider's legacy value.
 // 'default' sends nothing, so the model decides.
 
-export const THINKING_SLOTS: readonly ThinkingSlot[] = ['story', 'summarizer', 'utility', 'auxiliary'];
+export const THINKING_SLOTS: readonly ThinkingSlot[] = ['story', 'summarizer', 'utility', 'auxiliary', 'custom1', 'custom2'];
 
 export const SLOT_THINKING_CHOICES: readonly { value: SlotThinking; label: string }[] = [
     { value: 'default', label: 'Model default' },
@@ -25,8 +25,20 @@ export const SLOT_THINKING_CHOICES: readonly { value: SlotThinking; label: strin
 
 /** Levels seeded on a preset without any: the story keeps the model's own default, helpers run without thinking. */
 export const DEFAULT_SLOT_THINKING: Readonly<Record<ThinkingSlot, SlotThinking>> = {
-    story: 'default', summarizer: 'off', utility: 'off', auxiliary: 'off',
+    story: 'default', summarizer: 'off', utility: 'off', auxiliary: 'off', custom1: 'default', custom2: 'default',
 };
+
+/** Which provider a preset puts in a slot ('' or undefined when empty). */
+export function slotProviderId(preset: AIPreset, slot: RouteSlot): string | undefined {
+    return {
+        story: preset.storyAIProviderId,
+        summarizer: preset.summarizerAIProviderId,
+        utility: preset.utilityAIProviderId,
+        auxiliary: preset.auxiliaryAIProviderId,
+        custom1: preset.customAI1ProviderId,
+        custom2: preset.customAI2ProviderId,
+    }[slot];
+}
 
 // Copies are cached per stored provider object, so a getter returns the same
 // reference until the provider (or the slot's level) changes. Zustand selectors
@@ -73,7 +85,7 @@ export function applyActiveSlotThinking<T extends LLMProvider | undefined>(
  * Seeds `slotThinking` on presets that predate it; never overwrites a level
  * already set. The story slot takes the story provider's legacy level, or
  * 'default' when it had none (it sent nothing, which is what 'default' does).
- * Every other slot gets 'off'. Returns the same preset when nothing changed.
+ * Helper slots get 'off'; the spare custom slots get 'default'. Returns the same preset when nothing changed.
  */
 export function migratePresetSlotThinking(preset: AIPreset, providers: readonly LLMProvider[]): AIPreset {
     const current = preset.slotThinking ?? {};

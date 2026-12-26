@@ -38,7 +38,7 @@ INSTRUCTIONS:
     );
 
     try {
-        const result = await llmCall(provider, prompt, { priority: 'low' });
+        const result = await llmCall(provider, prompt, { priority: 'low', trackingLabel: 'inventory-scan' });
         return result.replace(/^```[\s\S]*?\n/, '').replace(/\n```$/, '').trim();
     } catch (e) {
         console.error('[InventoryParser]', e);

@@ -1,6 +1,20 @@
 export type ApiFormat = 'openai' | 'ollama' | 'claude' | 'gemini';
 
 export type AiTier = 'lite' | 'pro' | 'max';
+export * from './relationship';
+export * from './location';
+import type { LocationEntry, LocationSuggestion, TravelMode, TravelState } from './location';
+
+export type DirectorMode = 'off' | 'light' | 'bold';
+
+/** A campaign's own text for one built-in prompt (services/prompts/promptRegistry.ts).
+ *  `baseHash` fingerprints the built-in text it was written against, so the editor
+ *  can say when that text changed. */
+export type PromptOverride = {
+    text: string;
+    baseHash: string;
+    updatedAt?: number;
+};
 
 export type ThinkingEffort = 'off' | 'low' | 'medium' | 'high' | 'max';
 
@@ -8,7 +22,10 @@ export type ThinkingEffort = 'off' | 'low' | 'medium' | 'high' | 'max';
 export type ServiceTier = 'flex' | 'priority';
 
 /** Preset slots that carry their own thinking level. Image generation has none. */
-export type ThinkingSlot = 'story' | 'summarizer' | 'utility' | 'auxiliary';
+/** A slot any AI step can be sent to. custom1/custom2 are spare slots that run nothing on their own. */
+export type RouteSlot = 'story' | 'summarizer' | 'utility' | 'auxiliary' | 'custom1' | 'custom2';
+export type StepRoutes = Partial<Record<string, RouteSlot>>;
+export type ThinkingSlot = RouteSlot;
 
 /** A slot's thinking: a level, or 'default' to send nothing and let the model decide. */
 export type SlotThinking = ThinkingEffort | 'default';
@@ -38,6 +55,11 @@ export type LLMProvider = {
     /** NanoGPT only: the upstream provider id to prefer (from
      *  /api/models/{id}/providers). Unset lets NanoGPT pick. Ignored elsewhere. */
     upstreamProvider?: string;
+    /** The most output tokens this model accepts per reply. Unset sends what the app asks for. */
+    maxOutputTokens?: number;
+    /** JSON object text merged into every chat request, last. `null` removes a field. Kept as
+     *  text so a half-typed draft survives; text that is not a JSON object is ignored. */
+    customBody?: string;
 };
 
 export type SamplingConfig = {
@@ -78,6 +100,12 @@ export type AIPreset = {
     utilityAIProviderId?: string;
     auxiliaryAIProviderId?: string;
     imageAIProviderId?: string;
+    customAI1ProviderId?: string;
+    customAI2ProviderId?: string;
+    customAI1Name?: string;
+    customAI2Name?: string;
+    /** Steps sent to another slot, by tracking label (services/llm/stepRouting.ts). */
+    stepRoutes?: StepRoutes;
     /** Thinking level per slot. A per-call `thinkingEffort` (e.g. 'off' on short
      *  helper calls) still wins. */
     slotThinking?: Partial<Record<ThinkingSlot, SlotThinking>>;
@@ -92,7 +120,7 @@ export type AIPreset = {
 export type CondenseAggressiveness = 'aggressive' | 'balanced' | 'quality';
 
 /** Context drawer tabs (components/context-drawer/contextTabs.ts). */
-export type ContextTabId = 'sys' | 'rules-mgr' | 'world' | 'mem' | 'eng' | 'gallery' | 'chapters' | 'chr' | 'notes';
+export type ContextTabId = 'sys' | 'rules-mgr' | 'world' | 'mem' | 'eng' | 'gallery' | 'chapters' | 'chr' | 'notes' | 'places' | 'prompts';
 
 /** Actions the header can show as shortcuts (components/header/headerActions.ts). */
 export type HeaderActionId =
@@ -136,9 +164,12 @@ export type AppSettings = {
 
     storyTimeoutSeconds?: number;     // initial deadline per story request; streaming text extends it. Default 120.
     utilityTimeoutSeconds?: number;   // soft deadline for utility AI calls (reranker, recommender, expandQuery). Default 45. User can EXTEND +1m mid-flight.
+    /** The player's own time limit per AI step, in seconds, by tracking label. */
+    callTimeoutOverrides?: Record<string, number>;
     verboseUtilityLogging?: boolean;  // when true, utility call tracker records extra detail (slot waits, retries, payload sizes)
     aiTier?: AiTier;
-    directorBriefEnabled?: boolean;  // default true; false skips the Director Brief call even on tiers that allow it
+    /** Director Brief on Pro/Max. Light shapes the pace with what the story already has; Bold may bring in something new. Default light. */
+    directorMode?: DirectorMode;
     imageStylePrompt?: string;       // prepended to every image generation prompt (e.g. "oil painting, fantasy art, dark atmosphere")
     imageNegativePrompt?: string;    // negative prompt for models that support it
     imageTagRewriteEnabled?: boolean; // default false; when true, scene prose is rewritten to comma tags via the aux model before image gen (WO-05)
@@ -298,9 +329,24 @@ export type GameContext = {
     /** Player-only notes (Notes tab). Never sent to any AI call. */
     playerNotes?: PlayerNote[];
     lastSceneStakes?: SceneStakes;     // Phase-3 §9.3#2: last parsed/fallback scene stakes
+    /** Places the story has visited, and where the player character is now. */
+    locationLedger?: LocationEntry[];
+    locationSuggestions?: LocationSuggestion[];
+    currentPlaceId?: string | null;
+    currentFeature?: string | null;
+    /** The story's day number. Unset until the player sets it or first travels. */
+    worldDay?: number;
+    travel?: TravelState | null;
+    travelMode?: TravelMode;
+    /** NPCs record and use specific memories of the player and each other. Off unless true. */
+    relationshipMemory?: boolean;
     agencyDigest?: string;             // Phase-3 §9.3#7: player-visible tick digest, folded into next GM call
     arcs?: ArcRecord[];                // Arc Engine (System 2): active + retired arcs for this campaign
     arcDigest?: string;                // Arc Engine: current-rung surface line, folded into next GM call (cleared at handlePostTurn top, like agencyDigest)
+    /** Edited built-in prompts, by prompt id (services/prompts). */
+    promptOverrides?: Record<string, PromptOverride>;
+    /** The player's own words added to an AI step's prompt, by step label (services/llm/stepRouting.ts). */
+    stepNotes?: Record<string, string>;
     statLabelMap?: Record<string, string>;
     // Loot Engine (WO-01/03): a world-declared weighted decision tree the engine walks
     // at send time. undefined = this world has no loot table (manual trigger no-ops).
@@ -600,6 +646,8 @@ export type ChatMessage = {
     tool_call_id?: string;
     reasoning_content?: string;
     ephemeral?: boolean;
+    /** The Director's brief this GM reply was written under, so it can vary its moves. */
+    directorBrief?: string;
     divergenceIds?: string[];
     image?: { status: 'pending' | 'ready' | 'error'; prompt?: string; createdAt: number; error?: string; steer?: SceneSteer };
     // ── Swipe Generation (v1) ──
@@ -684,6 +732,24 @@ export type SceneEvent = {
     result?: string;          // short plain-text result beat
 };
 
+/** How central a tag is to a scene: 1 minor, 2 clear, 3 the core of the scene. */
+export type SceneTagLevel = 1 | 2 | 3;
+
+/** Defined tags only (see archive/sceneTags.ts). `{}` means analysed, nothing fit. */
+export type SceneTags = Record<string, SceneTagLevel>;
+
+export type SceneHookType = 'promise' | 'debt' | 'secret' | 'threat' | 'grudge' | 'question';
+
+/** Something a scene left unfinished, kept so it can resurface when it matters again. */
+export type SceneHook = {
+    id: string;               // "<sceneId>:<n>"
+    type: SceneHookType;
+    with: string[];           // the other characters involved, never the player character
+    what: string;             // one short sentence
+    status: 'open' | 'closed';
+    closedBy?: string;        // scene that resolved it
+};
+
 export type ArchiveIndexEntry = {
     sceneId: string;         // zero-padded, e.g. "014" — matches ## SCENE header in .archive.md
     timestamp: number;
@@ -696,6 +762,10 @@ export type ArchiveIndexEntry = {
     npcStrengths?: Record<string, number>;
     importance?: number;
     events?: SceneEvent[];    // optional: structured events extracted at seal time (back-compat: undefined for pre-existing entries)
+    tags?: SceneTags;
+    hooks?: SceneHook[];
+    /** One or two AI-written sentences: who, where, what happened, what changed. */
+    definition?: string;
 };
 
 /** Full verbatim scene content fetched from .archive.md for recall injection. */
@@ -703,6 +773,8 @@ export type ArchiveScene = {
     sceneId: string;
     content: string;
     tokens: number;
+    /** 'short': `content` is the scene's one-line definition, not its text. Absent means full. */
+    form?: 'full' | 'short';
 };
 
 export type Campaign = {
@@ -747,6 +819,7 @@ export type LoreChunk = {
     activationModes?: ('vector' | 'keyword' | 'always')[]; // undefined = derive from alwaysInclude/ragMode (back-compat)
     modesUserEdited?: boolean; // true after UI toggle; preserved across re-imports
     embeddedModelId?: string; // last model id this chunk was embedded with (diff aid)
+    manual?: boolean;         // written in the app; kept when a new lore file is uploaded
 };
 
 export type CharacterIntroEntry = {
