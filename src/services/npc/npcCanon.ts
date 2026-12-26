@@ -105,14 +105,15 @@ function hasValue(v: unknown): boolean {
  * Lore import/re-import: merge freshly parsed lore NPCs into the ledger. A lore NPC that
  * matches an existing entry refreshes only the identity fields (and the hex baseline);
  * the existing entry's id and play state are kept. Unmatched lore NPCs are appended.
- * An entry the player marked `canon: false` keeps that flag.
+ * An entry the player marked `canon: false` keeps that flag. The player character is left
+ * exactly as it is, and no NPC copy of them is added.
  */
 export function mergeLoreNPCs(existing: NPCEntry[], loreNpcs: NPCEntry[]): NPCEntry[] {
     const out = [...existing];
     for (const lore of loreNpcs) {
         const idx = out.findIndex(n => !n.isPC && findLoreMatch(n, [lore]));
         if (idx === -1) {
-            out.push(lore);
+            if (!out.some(n => n.isPC && findLoreMatch(n, [lore]))) out.push(lore);
             continue;
         }
         const cur = out[idx];

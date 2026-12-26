@@ -35,6 +35,10 @@ export type UISlice = {
     toggleSettings: () => void;
     toggleDrawer: () => void;
     toggleNPCLedger: () => void;
+    /** Opens the NPC form ready to become the player character. npcId null = a new one. */
+    pcFormRequest: { npcId: string | null } | null;
+    openPCForm: (npcId: string | null) => void;
+    clearPCFormRequest: () => void;
     toggleBackupModal: () => void;
     setLastPayloadTrace: (trace?: PayloadTrace[]) => void;
     setPipelinePhase: (phase: PipelinePhase) => void;
@@ -91,6 +95,9 @@ export const createUISlice: StateCreator<UISlice, [], [], UISlice> = (set) => ({
     toggleSettings: () => set((s) => ({ settingsOpen: !s.settingsOpen })),
     toggleDrawer: () => set((s) => ({ drawerOpen: !s.drawerOpen })),
     toggleNPCLedger: () => set((s) => ({ npcLedgerOpen: !s.npcLedgerOpen })),
+    pcFormRequest: null,
+    openPCForm: (npcId) => set({ pcFormRequest: { npcId }, npcLedgerOpen: true, settingsOpen: false, mobileView: 'npcs' }),
+    clearPCFormRequest: () => set({ pcFormRequest: null }),
     toggleBackupModal: () => set((s) => ({ backupModalOpen: !s.backupModalOpen })),
     setLastPayloadTrace: (trace) => set({ lastPayloadTrace: trace }),
     setPipelinePhase: (phase) => set({ pipelinePhase: phase }),

@@ -116,9 +116,11 @@ export function NPCEditForm({
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3 mb-5">
                 <div className="min-w-0">
                     <h2 className="text-xl font-bold text-text-primary tracking-wide uppercase break-words">
-                        {isEditing && !selectedId ? 'New Subject Record' : selectedId && !isEditing ? form.name : `Editing: ${form.name}`}
+                        {isEditing && !selectedId ? (form.isPC ? 'New Character' : 'New Subject Record') : selectedId && !isEditing ? form.name : `Editing: ${form.name}`}
                     </h2>
-                    <p className="text-xs text-text-dim mt-1">Classified GM Information file.</p>
+                    <p className="text-xs text-text-dim mt-1">
+                        {form.isPC ? 'You play this character. The AI describes them from this record.' : 'Classified GM Information file.'}
+                    </p>
                 </div>
                 {!isEditing && (
                     <div className="flex items-center gap-2 shrink-0">

@@ -8,7 +8,6 @@
  * - npcDrives.ts: translatePersonalityToHex, generateLongWant, backfillNPCDrives, topUpWants
  * - npcGenerator.ts: generateNPCProfile (propose → roll → render)
  * - npcUpdater.ts: updateExistingNPCs (attribute drift)
- * - pcCreator.ts: generatePCProfile, mergePCWithLLMProfile, PCCreationOverrides
  * - npcAgencyFill.ts: populateAgencyFields, bulkNpcUpdate
  */
 
@@ -17,6 +16,4 @@ export { validatePersonalityHex, validateTraits } from './npcValidator';
 export { translatePersonalityToHex, generateLongWant, backfillNPCDrives } from './npcDrives';
 export { generateNPCProfile } from './npcGenerator';
 export { updateExistingNPCs } from './npcUpdater';
-export { generatePCProfile, mergePCWithLLMProfile } from './pcCreator';
-export type { PCCreationOverrides } from './pcCreator';
 export { populateAgencyFields, bulkNpcUpdate } from './npcAgencyFill';

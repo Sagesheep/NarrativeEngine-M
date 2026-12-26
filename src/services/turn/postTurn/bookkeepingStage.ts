@@ -56,6 +56,8 @@ export function runBookkeepingScans(
         backgroundQueue.push('Profile-Scan', async () => {
             const { profile, pcStateUpdate } = await scanCharacterProfileWithPcState(
                 bkProvider, allMsgs, state.context.characterProfile, pc ? buildPcStateSection(pc) : undefined);
+            // The player switched character while this ran: the result describes the old one.
+            if (pc && (callbacks.getNpc?.(pc.id) ?? pc).isPC !== true) return;
             if (writeProfile) callbacks.updateContext({ characterProfile: profile, characterProfileLastScene: sceneId });
             if (pc) applyPcFactPatch(pc, resolvePcStateUpdate(pcStateUpdate, pc, allMsgs), callbacks);
         }).catch((e) => console.warn('[TurnPostProcess] Profile scan failed:', e));

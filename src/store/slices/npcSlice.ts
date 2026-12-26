@@ -5,6 +5,7 @@ import { embedText, getCurrentModelId } from '../../services/embedding';
 import { embeddingStorage } from '../../services/storage/embeddingStorage';
 import { imageStorage } from '../../services/storage/imageStorage';
 import { buildNPCEmbeddingText, findLedgerMatches } from '../../services/npc';
+import { withSinglePC } from '../../services/npc/playerCharacter';
 
 /** A name the auto-detector noticed but did NOT add — the player decides. */
 export type NpcSuggestion = { name: string; context?: string; firstSeen: number };
@@ -33,6 +34,8 @@ export function debouncedSaveNPCLedger(campaignId: string | null, npcs: NPCEntry
  *   Rule 1: Exact full-name match -> keep the newer (later in array) entry
  *   Rule 2: First-name-only entry matches a full-name entry -> keep the fuller/newer entry
  *   Rule 3: Same first name but different last names -> do NOT touch
+ * The player character is never removed: an exact match drops the other entry, and a
+ * first-name match leaves both.
  */
 export function dedupeNPCLedger(ledger: NPCEntry[]): NPCEntry[] {
     const removeIndices = new Set<number>();
@@ -55,10 +58,16 @@ export function dedupeNPCLedger(ledger: NPCEntry[]): NPCEntry[] {
 
             // Rule 1: Exact full name match -> remove the older (i)
             if (nameI === nameJ) {
+                if (ledger[i].isPC && !ledger[j].isPC) {
+                    removeIndices.add(j);
+                    continue;
+                }
                 console.log(`[NPC Dedup] Exact match: "${ledger[i].name}" == "${ledger[j].name}" → removing older entry`);
                 removeIndices.add(i);
                 break;
             }
+
+            if (ledger[i].isPC || ledger[j].isPC) continue;
 
             // Rule 2: First-name-only entry matches a first+last entry
             if (!hasLastI && hasLastJ && firstI === firstJ) {
@@ -122,7 +131,7 @@ export const createNPCSlice: StateCreator<NPCDeps, [], [], NPCSlice> = (set, get
     }),
     addNPC: (npc) => set((s) => {
         const withNew = [...s.npcLedger, npc];
-        const deduped = dedupeNPCLedger(withNew);
+        const deduped = dedupeNPCLedger(npc.isPC ? withSinglePC(withNew, npc.id) : withNew);
         debouncedSaveNPCLedger(s.activeCampaignId, deduped);
         return { npcLedger: deduped };
     }),
@@ -134,7 +143,8 @@ export const createNPCSlice: StateCreator<NPCDeps, [], [], NPCSlice> = (set, get
     }),
     updateNPC: (id, patch) => set((s) => {
         const oldNpc = s.npcLedger.find(n => n.id === id);
-        const newLedger = s.npcLedger.map(n => n.id === id ? { ...n, ...patch } : n);
+        const patched = s.npcLedger.map(n => n.id === id ? { ...n, ...patch } : n);
+        const newLedger = oldNpc && patch.isPC === true ? withSinglePC(patched, id) : patched;
         debouncedSaveNPCLedger(s.activeCampaignId, newLedger);
         if (oldNpc && s.activeCampaignId && NPC_EMBED_FIELDS.some(f => f in patch)) {
             const updatedNpc = { ...oldNpc, ...patch };

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { X, Plus, LayoutGrid, List, ArrowLeft, Sparkles, Images } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { api } from '../services/apiClient';
@@ -12,6 +12,8 @@ import { runNPCReview, addNpcFromSelection, type NPCReviewCandidate, type NPCRev
 
 import type { NPCEntry } from '../types';
 import { toast } from './Toast';
+import { appConfirm } from './ConfirmSheet';
+import { findSameName, findSimilarName, profileForPC, profileNeedsReset } from '../services/npc/playerCharacter';
 
 import { NPCListView } from './npc-ledger/NPCListView';
 import { NPCGalleryView } from './npc-ledger/NPCGalleryView';
@@ -26,6 +28,11 @@ import { getEntriesForNpc } from '../services/campaign-state';
 import { imageStorage } from '../services/storage/imageStorage';
 import { generateNPCPortrait } from '../services/image/portrait';
 import { applyActiveSlotThinking } from '../store/slices/slotThinking';
+
+const BLANK_FORM: Partial<NPCEntry> = {
+  name: '', aliases: '', appearance: '', faction: '', storyRelevance: '', disposition: '',
+  status: 'Alive', goals: '', voice: '', personality: '', exampleOutput: '',
+};
 
 export function NPCLedgerModal() {
   const npcLedger = useAppStore(s => s.npcLedger);
@@ -64,6 +71,20 @@ export function NPCLedgerModal() {
     status: 'Alive', voice: '', personality: '', exampleOutput: '',
   });
 
+  // Create Character opens the form here, already ticked as the player character.
+  const pcFormRequest = useAppStore(s => s.pcFormRequest);
+  const returnToChatRef = useRef(false);
+  useEffect(() => {
+    if (!pcFormRequest) return;
+    const { npcLedger: ledger, clearPCFormRequest } = useAppStore.getState();
+    const picked = ledger.find(n => n.id === pcFormRequest.npcId);
+    setSelectedId(picked?.id ?? null);
+    setForm(picked ? { ...picked, isPC: true } : { ...BLANK_FORM, isPC: true });
+    setIsEditing(true);
+    returnToChatRef.current = true;
+    clearPCFormRequest();
+  }, [pcFormRequest]);
+
   // Hardware back: close the whole ledger. Registered first (bottom of the stack).
   useBackHandler(npcLedgerOpen, () => {
     toggleNPCLedger();
@@ -79,11 +100,13 @@ export function NPCLedgerModal() {
   if (!npcLedgerOpen) return null;
 
   const handleClose = () => {
+    returnToChatRef.current = false;
     toggleNPCLedger();
     setMobileView('chat');
   };
 
   const handleSelect = (npc: NPCEntry) => {
+    returnToChatRef.current = false;
     setSelectedId(npc.id);
     setForm({ ...npc });
     setIsEditing(false);
@@ -95,20 +118,68 @@ export function NPCLedgerModal() {
   };
 
   const handleCreateNew = () => {
+    returnToChatRef.current = false;
     setSelectedId(null);
-    setForm({
-      name: '', aliases: '', appearance: '', faction: '', storyRelevance: '', disposition: '',
-      status: 'Alive', goals: '', voice: '', personality: '', exampleOutput: '',
-    });
+    setForm({ ...BLANK_FORM });
     setIsEditing(true);
   };
 
-  const handleSave = () => {
+  // Asks before anything is taken from the character being played now.
+  // Returns null when the save must not go on.
+  const preparePlayerCharacter = async (entry: Partial<NPCEntry>): Promise<{ resetProfile: boolean } | null> => {
+    const { npcLedger: ledger, context } = useAppStore.getState();
+    const name = entry.name!.trim();
+    const same = selectedId ? undefined : findSameName(name, ledger);
+    if (same) {
+      const open = await appConfirm({
+        title: 'Already in the ledger',
+        body: `${same.name} already has an entry. Open it to play as them? What you typed here won't be kept.\n\nTo make someone else, cancel and use another name.`,
+        confirmLabel: 'Open entry',
+      });
+      if (open) {
+        setSelectedId(same.id);
+        setForm({ ...same, isPC: true });
+      }
+      return null;
+    }
+    const previous = ledger.find(n => n.isPC && n.id !== selectedId);
+    const alreadyPC = !!selectedId && ledger.some(n => n.id === selectedId && n.isPC);
+    const resetProfile = (!alreadyPC || !!previous) &&
+      profileNeedsReset(context.characterProfile, { name, aliases: entry.aliases ?? '' }, previous);
+    if (previous || resetProfile) {
+      const profileName = context.characterProfile.identity?.name;
+      const effects = [
+        previous ? `${previous.name} becomes an NPC again.` : '',
+        resetProfile ? `The Character Profile${profileName ? ` for ${profileName}` : ''} is cleared and starts over.` : '',
+        'The story so far and the inventory stay as they are.',
+      ].filter(Boolean).join('\n');
+      if (!await appConfirm({ title: `Play as ${name}?`, body: effects, confirmLabel: 'Play as them' })) return null;
+    }
+    return { resetProfile };
+  };
+
+  const handleSave = async () => {
     if (!form.name?.trim()) return;
     // Drop blank kit rows and apply the kit's bounds; an empty kit clears the field.
     const toSave: Partial<NPCEntry> = { ...form, signatureKit: sanitizeSignatureKit(form.signatureKit) };
     // Half-filled reactions can never be used, so they are dropped too.
     if (form.behavioralTriggers) toSave.behavioralTriggers = parseTriggers(form.behavioralTriggers);
+    if (toSave.isPC) {
+      const ready = await preparePlayerCharacter(toSave);
+      if (!ready) return;
+      const { npcLedger: ledger, context, updateContext } = useAppStore.getState();
+      const takingOver = !ledger.some(n => n.id === selectedId && n.isPC);
+      if (takingOver || ready.resetProfile) {
+        const name = toSave.name!.trim();
+        updateContext({
+          characterProfile: profileForPC(context.characterProfile, { name, archetype: toSave.archetype }, ready.resetProfile),
+          ...(context.characterProfileUserDisabled ? {} : { characterProfileActive: true }),
+        });
+        const similar = selectedId ? undefined : findSimilarName(name, ledger);
+        if (similar) toast.info(`${similar.name} is also in the ledger. If that's who you meant, open their entry and tick Player Character.`);
+        toast.success(`You're playing as ${name}.`);
+      }
+    }
     if (selectedId) {
       updateNPC(selectedId, toSave);
     } else {
@@ -117,6 +188,16 @@ export function NPCLedgerModal() {
       setSelectedId(newId);
     }
     setForm(toSave);
+    setIsEditing(false);
+    if (returnToChatRef.current && toSave.isPC) handleClose();
+    returnToChatRef.current = false;
+  };
+
+  // Puts the saved record back, so a discarded takeover doesn't still look like one.
+  const handleCancelEdit = () => {
+    const saved = npcLedger.find(n => n.id === selectedId);
+    if (saved) setForm({ ...saved });
+    returnToChatRef.current = false;
     setIsEditing(false);
   };
 
@@ -448,7 +529,7 @@ export function NPCLedgerModal() {
             <button onClick={handleBackToList} className="back-btn -ml-2">
               <ArrowLeft size={24} />
             </button>
-            <span className="page-title">{isEditing && !selectedId ? 'New NPC' : 'NPC Details'}</span>
+            <span className="page-title">{form.isPC ? 'Your Character' : isEditing && !selectedId ? 'New NPC' : 'NPC Details'}</span>
           </div>
 
           {/* Detail Header (Desktop) */}
@@ -465,7 +546,7 @@ export function NPCLedgerModal() {
             isAIUpdating={isAIUpdating}
             onEdit={() => setIsEditing(true)}
             onSave={handleSave}
-            onCancel={() => setIsEditing(false)}
+            onCancel={handleCancelEdit}
             onDelete={handleDelete}
             onAIUpdate={handleAIUpdate}
             divergenceEntries={selectedId ? getEntriesForNpc(divergenceRegister, selectedId) : undefined}

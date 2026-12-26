@@ -23,7 +23,7 @@ import { appConfirm } from './ConfirmSheet';
 import { hapticLight } from '../utils/haptics';
 import { ActionSpeedDial } from './chat/ActionSpeedDial';
 import { RenameNpcModal } from './chat/RenameNpcModal';
-import { PCCreationWizard } from './pc/PCCreationWizard';
+import { PCPicker } from './pc/PCPicker';
 import { RegenerateSheet } from './chat/RegenerateSheet';
 import { useSwipeVariants } from './hooks/useSwipeVariants';
 import { useRetryStoryAI } from './hooks/useRetryStoryAI';
@@ -109,6 +109,7 @@ export function ChatArea() {
     const [forcedAIs, setForcedAIs] = useState<('enemy' | 'neutral' | 'ally')[]>([]);
     const [showScrollFab, setShowScrollFab] = useState(false);
     const [showPCCreator, setShowPCCreator] = useState(false);
+    const pcName = useAppStore(s => s.npcLedger.find(n => n.isPC)?.name);
     const [swipeSheetMessageId, setSwipeSheetMessageId] = useState<string | null>(null);
 
     // Swipe Generation v1: the hook must be keyed on the PENDING message id
@@ -508,24 +509,16 @@ export function ChatArea() {
                                 Awaiting transmission...
                             </p>
                             <div className="space-y-2">
+                                {pcName && <p className="text-xs text-text-primary">Playing as {pcName}</p>}
                                 <button
                                     onClick={() => setShowPCCreator(true)}
                                     className="block w-full px-6 py-2.5 bg-terminal/20 text-terminal border border-terminal/30 rounded hover:bg-terminal/30 transition-colors text-[11px] uppercase tracking-widest"
                                 >
-                                    Create Character
+                                    {pcName ? 'Change Character' : 'Create Character'}
                                 </button>
-                                {(() => {
-                                    const auxProvider = useAppStore.getState().getActiveAuxiliaryEndpoint?.();
-                                    return auxProvider ? (
-                                        <p className="text-[9px] text-text-dim">
-                                            Or type a message to begin — you can create a character later from the NPC ledger.
-                                        </p>
-                                    ) : (
-                                        <p className="text-[9px] text-text-dim">
-                                            Type a message to begin. Configure an auxiliary AI in settings for guided character creation.
-                                        </p>
-                                    );
-                                })()}
+                                <p className="text-[11px] text-text-dim px-4">
+                                    Or type a message to begin. You can change who you play later in the NPC ledger.
+                                </p>
                             </div>
                         </div>
                     </div>
@@ -639,19 +632,7 @@ export function ChatArea() {
             <RenameNpcModal />
 
             {showPCCreator && (
-                <PCCreationWizard
-                    onComplete={(result) => {
-                        useAppStore.getState().updateNPC(result.npcEntry.id, { ...result.npcEntry });
-                        useAppStore.getState().updateContext({
-                            characterProfile: result.characterProfile,
-                            characterProfileActive: true,
-                            characterProfileUserDisabled: false,
-                        });
-                        setShowPCCreator(false);
-                        toast.success(`Character "${result.npcEntry.name}" created!`);
-                    }}
-                    onCancel={() => setShowPCCreator(false)}
-                />
+                <PCPicker onClose={() => setShowPCCreator(false)} />
             )}
 
             <RegenerateSheet
